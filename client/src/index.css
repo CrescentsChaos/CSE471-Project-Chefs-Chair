@@ -1,3 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 disabled:opacity-50; }
+  .btn-primary { @apply btn bg-pine text-white hover:bg-pine-dark; }
+  .btn-ghost { @apply btn border border-stone-300 bg-white text-stone-700 hover:bg-stone-100; }
+  .btn-danger { @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50; }
+  .input { @apply w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm focus:border-pine focus:outline-none focus:ring-1 focus:ring-pine; }
+  .label { @apply mb-1 block text-sm font-medium text-stone-700; }
+}
+
 :root {
   --bg: #f4f6f4;
   --surface: #ffffff;

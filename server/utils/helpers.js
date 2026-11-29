@@ -1,0 +1,39 @@
+const fs = require('fs');
+const path = require('path');
+const Restaurant = require('../models/Restaurant');
+
+// Wrap async controllers so errors go to the error handler
+const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+// Create an error with an HTTP status
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+// Make sure the logged-in user owns this restaurant (or is admin)
+async function assertRestaurantOwner(restaurantId, user) {
+  const restaurant = await Restaurant.findById(restaurantId);
+  if (!restaurant) throw httpError(404, 'Restaurant not found');
+  if (restaurant.owner && user.role !== 'admin' && String(restaurant.owner) !== String(user.id)) {
+    throw httpError(403, 'This is not your restaurant');
+  }
+  return restaurant;
+}
+
+// Delete an uploaded image file (ignores errors)
+function deleteImageFile(imagePath) {
+  if (!imagePath) return;
+  const full = path.join(__dirname, '..', imagePath.replace(/^\//, ''));
+  fs.unlink(full, () => {});
+}
+
+// Tags may come as JSON string '["vegan"]', comma string 'vegan,halal', or array
+function parseTags(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value;
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed;
+  } catch (e) {}
+  return String(value).split(',').map((t) => t.trim()).filter(Boolean);
+}
+
+module.exports = { asyncHandler, httpError, assertRestaurantOwner, deleteImageFile, parseTags };

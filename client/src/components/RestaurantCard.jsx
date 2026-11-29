@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-export default function RestaurantCard({ restaurant: r, onEdit, onDelete }) {
+export default function RestaurantCard({ restaurant: r, onEdit, onDelete, onViewMenu, onManageMenu }) {
   const [confirming, setConfirming] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const site = r.website && (r.website.startsWith("http") ? r.website : `https://${r.website}`);
@@ -44,7 +44,7 @@ export default function RestaurantCard({ restaurant: r, onEdit, onDelete }) {
         )}
       </ul>
 
-      <div className="actions">
+      <div className="actions" style={{ flexWrap: 'wrap', gap: '8px' }}>
         {confirming ? (
           <>
             <span className="muted">Delete {r.name}?</span>
@@ -57,6 +57,12 @@ export default function RestaurantCard({ restaurant: r, onEdit, onDelete }) {
           </>
         ) : (
           <>
+            <button className="btn" style={{ background: '#1f4d3f', color: '#fff' }} onClick={() => onViewMenu && onViewMenu(r)}>
+              View Menu
+            </button>
+            <button className="btn" onClick={() => onManageMenu && onManageMenu(r)}>
+              Manage Menu
+            </button>
             <button className="btn" onClick={onEdit}>
               Edit
             </button>

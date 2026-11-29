@@ -1,13 +1,18 @@
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
+const path = require("path");
 const mongoose = require("mongoose");
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
+// Serve uploaded dish images
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
 app.use("/api/restaurants", require("./routes/restaurants"));
+app.use("/api", require("./routes/menuRoutes"));
 
 // Error handler: turns validation errors into readable messages
 app.use((err, req, res, next) => {
