@@ -1,0 +1,71 @@
+import { useState } from "react";
+
+export default function RestaurantCard({ restaurant: r, onEdit, onDelete }) {
+  const [confirming, setConfirming] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
+  const site = r.website && (r.website.startsWith("http") ? r.website : `https://${r.website}`);
+
+  return (
+    <article className="card">
+      <div className="card-head">
+        {r.logo && !logoFailed ? (
+          <img className="logo" src={r.logo} alt={`${r.name} logo`} onError={() => setLogoFailed(true)} />
+        ) : (
+          <div className="logo mono" aria-hidden="true">
+            {r.name.charAt(0)}
+          </div>
+        )}
+        <div>
+          <h2>{r.name}</h2>
+          <p className="muted">{r.location}</p>
+        </div>
+        {r.cuisineType && <span className="chip">{r.cuisineType}</span>}
+      </div>
+
+      {r.description && <p className="desc">{r.description}</p>}
+
+      <ul className="contact">
+        {r.phone && (
+          <li>
+            <a href={`tel:${r.phone}`}>{r.phone}</a>
+          </li>
+        )}
+        {r.email && (
+          <li>
+            <a href={`mailto:${r.email}`}>{r.email}</a>
+          </li>
+        )}
+        {site && (
+          <li>
+            <a href={site} target="_blank" rel="noreferrer">
+              {r.website.replace(/^https?:\/\//, "")}
+            </a>
+          </li>
+        )}
+      </ul>
+
+      <div className="actions">
+        {confirming ? (
+          <>
+            <span className="muted">Delete {r.name}?</span>
+            <button className="btn danger" onClick={onDelete}>
+              Yes, delete
+            </button>
+            <button className="btn" onClick={() => setConfirming(false)}>
+              Keep
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="btn" onClick={onEdit}>
+              Edit
+            </button>
+            <button className="btn ghost" onClick={() => setConfirming(true)}>
+              Delete
+            </button>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}

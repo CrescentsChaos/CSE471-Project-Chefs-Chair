@@ -1,0 +1,97 @@
+:root {
+  --bg: #f4f6f4;
+  --surface: #ffffff;
+  --ink: #1c2a25;
+  --muted: #66746d;
+  --line: #dde4df;
+  --wine: #7b1e3a;
+  --wine-dark: #5f1630;
+  --wine-soft: #f6e8ec;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131a17;
+    --surface: #1b2420;
+    --ink: #e8efeb;
+    --muted: #94a39b;
+    --line: #2b3832;
+    --wine: #d66c8a;
+    --wine-dark: #e58aa4;
+    --wine-soft: #3a1f29;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Figtree", system-ui, sans-serif;
+  line-height: 1.5;
+}
+h1, h2 { font-family: "Bricolage Grotesque", "Figtree", sans-serif; margin: 0; line-height: 1.15; }
+
+.page { max-width: 1040px; margin: 0 auto; padding: 48px 24px 80px; }
+.top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 36px; flex-wrap: wrap; }
+.top h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 700; letter-spacing: -0.02em; }
+.tagline { margin: 6px 0 0; color: var(--muted); }
+.muted { color: var(--muted); margin: 0; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.card-head { display: grid; grid-template-columns: 52px 1fr; gap: 14px; align-items: center; }
+.card-head h2 { font-size: 1.2rem; }
+.logo { width: 52px; height: 52px; border-radius: 12px; object-fit: cover; background: var(--wine-soft); }
+.logo.mono { display: grid; place-items: center; font-family: "Bricolage Grotesque", sans-serif; font-weight: 700; font-size: 1.5rem; color: var(--wine); }
+.chip { grid-column: 1 / -1; justify-self: start; background: var(--wine-soft); color: var(--wine); font-size: 0.85rem; font-weight: 600; padding: 3px 12px; border-radius: 999px; }
+.desc { margin: 0; color: var(--ink); max-width: 60ch; }
+.contact { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 0.95rem; }
+.contact a { color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+.contact a:hover { color: var(--wine); text-decoration: underline; }
+
+.actions { display: flex; gap: 8px; align-items: center; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.actions.end { justify-content: flex-end; border: 0; padding-top: 4px; }
+
+.btn {
+  font: inherit; font-weight: 600; font-size: 0.92rem; cursor: pointer;
+  padding: 8px 16px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  transition: background 0.15s, border-color 0.15s;
+}
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--wine); border-color: var(--wine); color: #fff; }
+.btn.primary:hover { background: var(--wine-dark); border-color: var(--wine-dark); }
+.btn.primary:disabled { opacity: 0.6; cursor: wait; }
+.btn.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
+.btn.ghost { border-color: transparent; color: var(--muted); }
+.btn.ghost:hover { color: #b3261e; border-color: transparent; }
+.btn:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
+
+.empty { text-align: center; padding: 72px 20px; background: var(--surface); border: 1px dashed var(--line); border-radius: 16px; }
+.empty h2 { font-size: 1.5rem; }
+.empty p { color: var(--muted); margin: 8px 0 20px; }
+
+.banner { background: #fdecea; color: #8c1d18; border-radius: 10px; padding: 10px 14px; margin: 0 0 16px; font-size: 0.92rem; }
+@media (prefers-color-scheme: dark) { .banner { background: #3b1b19; color: #ffb4ab; } }
+
+.overlay { position: fixed; inset: 0; background: rgba(15, 22, 19, 0.55); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+.modal { background: var(--surface); border-radius: 18px; padding: 28px; width: 100%; max-width: 540px; display: grid; gap: 14px; }
+.modal h2 { font-size: 1.5rem; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+label { display: grid; gap: 5px; font-size: 0.88rem; font-weight: 600; color: var(--muted); }
+input, textarea {
+  font: inherit; font-weight: 400; color: var(--ink);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; width: 100%;
+}
+textarea { resize: vertical; }
+@media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
