@@ -8,3 +8,30 @@ export const SPECIAL_OPTIONS = [
 ];
 
 export const CURRENCY = '৳';
+
+// Keep SEATING_AREAS in sync with server/models/Restaurant.js
+export const SEATING_AREAS = [
+  { value: 'indoor', label: 'Indoor' },
+  { value: 'outdoor', label: 'Outdoor' },
+  { value: 'rooftop', label: 'Rooftop' },
+  { value: 'window', label: 'Window' },
+];
+
+export const RESERVATION_STATUSES = [
+  'Pending',
+  'Confirmed',
+  'Checked-In',
+  'Completed',
+  'Declined',
+  'Cancelled',
+];
+
+export const RESERVATION_STATUS_STYLES = {
+  Pending: 'bg-amber-100 text-amber-800 border-amber-200',
+  Confirmed: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  'Checked-In': 'bg-sky-100 text-sky-800 border-sky-200',
+  Completed: 'bg-stone-200 text-stone-700 border-stone-300',
+  Declined: 'bg-red-100 text-red-800 border-red-200',
+  Cancelled: 'bg-stone-100 text-stone-500 border-stone-200',
+};
+

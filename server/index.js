@@ -12,15 +12,17 @@ app.use(express.json());
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.use("/api/restaurants", require("./routes/restaurants"));
+app.use("/api/reservations", require("./routes/reservationRoutes"));
 app.use("/api", require("./routes/menuRoutes"));
 
-// Error handler: turns validation errors into readable messages
+// Error handler: turns validation, cast, and HTTP errors into readable messages
 app.use((err, req, res, next) => {
   if (err.name === "ValidationError") {
     const message = Object.values(err.errors).map((e) => e.message).join(". ");
     return res.status(400).json({ message });
   }
   if (err.name === "CastError") return res.status(400).json({ message: "Invalid id" });
+  if (err.status) return res.status(err.status).json({ message: err.message });
   console.error(err);
   res.status(500).json({ message: "Something went wrong on the server" });
 });
