@@ -1,9 +1,20 @@
 import { useState } from "react";
 
-export default function RestaurantCard({ restaurant: r, onEdit, onDelete, onViewMenu, onManageMenu }) {
+export default function RestaurantCard({
+  restaurant: r,
+  mode = "all",
+  onEdit,
+  onDelete,
+  onViewMenu,
+  onManageMenu,
+  onReserveTable,
+  onManageReservations,
+}) {
   const [confirming, setConfirming] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const site = r.website && (r.website.startsWith("http") ? r.website : `https://${r.website}`);
+  const showCustomerActions = mode === "all" || mode === "customer";
+  const showOwnerActions = mode === "all" || mode === "owner";
 
   return (
     <article className="card">
@@ -44,7 +55,7 @@ export default function RestaurantCard({ restaurant: r, onEdit, onDelete, onView
         )}
       </ul>
 
-      <div className="actions" style={{ flexWrap: 'wrap', gap: '8px' }}>
+      <div className="actions" style={{ flexWrap: "wrap", gap: "8px" }}>
         {confirming ? (
           <>
             <span className="muted">Delete {r.name}?</span>
@@ -57,18 +68,42 @@ export default function RestaurantCard({ restaurant: r, onEdit, onDelete, onView
           </>
         ) : (
           <>
-            <button className="btn" style={{ background: '#1f4d3f', color: '#fff' }} onClick={() => onViewMenu && onViewMenu(r)}>
-              View Menu
-            </button>
-            <button className="btn" onClick={() => onManageMenu && onManageMenu(r)}>
-              Manage Menu
-            </button>
-            <button className="btn" onClick={onEdit}>
-              Edit
-            </button>
-            <button className="btn ghost" onClick={() => setConfirming(true)}>
-              Delete
-            </button>
+            {showCustomerActions && (
+              <>
+                <button
+                  className="btn"
+                  style={{ background: "#1f4d3f", color: "#fff" }}
+                  onClick={() => onViewMenu && onViewMenu(r)}
+                >
+                  View Menu
+                </button>
+                <button
+                  className="btn primary"
+                  onClick={() => onReserveTable && onReserveTable(r)}
+                >
+                  Reserve a Table
+                </button>
+              </>
+            )}
+            {showOwnerActions && (
+              <>
+                <button className="btn" onClick={() => onManageMenu && onManageMenu(r)}>
+                  Manage Menu
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => onManageReservations && onManageReservations(r)}
+                >
+                  Reservations & Tables
+                </button>
+                <button className="btn" onClick={onEdit}>
+                  Edit
+                </button>
+                <button className="btn ghost" onClick={() => setConfirming(true)}>
+                  Delete
+                </button>
+              </>
+            )}
           </>
         )}
       </div>
