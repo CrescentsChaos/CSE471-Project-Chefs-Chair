@@ -7,8 +7,6 @@ export default function RestaurantCard({
   onDelete,
   onViewMenu,
   onManageMenu,
-  onReserveTable,
-  onManageReservations,
 }) {
   const [confirming, setConfirming] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
@@ -69,32 +67,18 @@ export default function RestaurantCard({
         ) : (
           <>
             {showCustomerActions && (
-              <>
-                <button
-                  className="btn"
-                  style={{ background: "#1f4d3f", color: "#fff" }}
-                  onClick={() => onViewMenu && onViewMenu(r)}
-                >
-                  View Menu
-                </button>
-                <button
-                  className="btn primary"
-                  onClick={() => onReserveTable && onReserveTable(r)}
-                >
-                  Reserve a Table
-                </button>
-              </>
+              <button
+                className="btn"
+                style={{ background: "#1f4d3f", color: "#fff" }}
+                onClick={() => onViewMenu && onViewMenu(r)}
+              >
+                View Menu
+              </button>
             )}
             {showOwnerActions && (
               <>
                 <button className="btn" onClick={() => onManageMenu && onManageMenu(r)}>
                   Manage Menu
-                </button>
-                <button
-                  className="btn"
-                  onClick={() => onManageReservations && onManageReservations(r)}
-                >
-                  Reservations & Tables
                 </button>
                 <button className="btn" onClick={onEdit}>
                   Edit

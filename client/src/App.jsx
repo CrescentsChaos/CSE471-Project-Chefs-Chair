@@ -19,9 +19,9 @@ export default function App() {
   // null -> dashboard
   // { type: 'menu', restaurant, mode: 'customer' | 'owner' }
   // { type: 'my-reservations' }
-  // { type: 'owner-reservations', restaurant }
+  // { type: 'owner-reservations' }
   const [activeView, setActiveView] = useState(null);
-  const [reservingRestaurant, setReservingRestaurant] = useState(null);
+  const [reserveModalOpen, setReserveModalOpen] = useState(false);
 
   useEffect(() => {
     api
@@ -51,18 +51,11 @@ export default function App() {
     }
   };
 
-  const handleRestaurantUpdated = (updated) => {
-    setRestaurants((list) => list.map((r) => (r._id === updated._id ? updated : r)));
-    setActiveView((prev) =>
-      prev && prev.restaurant && prev.restaurant._id === updated._id
-        ? { ...prev, restaurant: updated }
-        : prev
-    );
-  };
-
   const openMyReservations = () => setActiveView({ type: "my-reservations" });
+  const openOwnerReservations = () => setActiveView({ type: "owner-reservations" });
+  const openReserveModal = () => setReserveModalOpen(true);
 
-  // Sub-pages: Menu, My Reservations, Owner Reservations & Tables
+  // Sub-pages: Menu, My Reservations, Owner Tables & Reservations
   if (activeView) {
     return (
       <div className="min-h-screen bg-stone-50 text-stone-900">
@@ -76,18 +69,29 @@ export default function App() {
             </button>
             <span className="text-lg font-semibold text-stone-900">
               {activeView.type === "my-reservations"
-                ? "My Reservations"
+                ? "Chef's Chair · My Reservations"
+                : activeView.type === "owner-reservations"
+                ? "Chef's Chair · Tables & Reservations"
                 : activeView.restaurant.name}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {activeView.type === "my-reservations" && (
+              <button
+                onClick={openReserveModal}
+                className="rounded-md bg-pine px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-white shadow-sm transition hover:bg-pine-dark"
+              >
+                Reserve a Table
+              </button>
+            )}
+
             {activeView.type === "menu" && (
               <>
                 {activeView.mode === "customer" && (
                   <>
                     <button
-                      onClick={() => setReservingRestaurant(activeView.restaurant)}
+                      onClick={openReserveModal}
                       className="rounded-md bg-pine px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-white shadow-sm transition hover:bg-pine-dark"
                     >
                       Reserve a Table
@@ -102,15 +106,10 @@ export default function App() {
                 )}
                 {activeView.mode === "owner" && (
                   <button
-                    onClick={() =>
-                      setActiveView({
-                        type: "owner-reservations",
-                        restaurant: activeView.restaurant,
-                      })
-                    }
+                    onClick={openOwnerReservations}
                     className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-stone-700 transition hover:bg-stone-100"
                   >
-                    Manage Reservations & Tables
+                    Manage Tables & Reservations
                   </button>
                 )}
                 <button
@@ -135,21 +134,6 @@ export default function App() {
                 </button>
               </>
             )}
-
-            {activeView.type === "owner-reservations" && (
-              <button
-                onClick={() =>
-                  setActiveView({
-                    type: "menu",
-                    restaurant: activeView.restaurant,
-                    mode: "owner",
-                  })
-                }
-                className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-stone-700 transition hover:bg-stone-100"
-              >
-                Manage Menu
-              </button>
-            )}
           </div>
         </header>
 
@@ -160,19 +144,15 @@ export default function App() {
             ) : (
               <OwnerMenuPage restaurantId={activeView.restaurant._id} />
             ))}
-          {activeView.type === "my-reservations" && <CustomerReservationsPage />}
-          {activeView.type === "owner-reservations" && (
-            <OwnerReservationsPage
-              restaurant={activeView.restaurant}
-              onRestaurantUpdated={handleRestaurantUpdated}
-            />
+          {activeView.type === "my-reservations" && (
+            <CustomerReservationsPage onOpenReserveModal={openReserveModal} />
           )}
+          {activeView.type === "owner-reservations" && <OwnerReservationsPage />}
         </main>
 
-        {reservingRestaurant && (
+        {reserveModalOpen && (
           <TableReservationModal
-            restaurant={reservingRestaurant}
-            onClose={() => setReservingRestaurant(null)}
+            onClose={() => setReserveModalOpen(false)}
             onViewMyReservations={openMyReservations}
           />
         )}
@@ -189,7 +169,7 @@ export default function App() {
       <header className="top">
         <div>
           <h1>Chef's Chair</h1>
-          <p className="tagline">Every restaurant you manage, in one place.</p>
+          <p className="tagline">One shared dining hall, every kitchen in one place.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -215,15 +195,29 @@ export default function App() {
           </div>
 
           {showCustomerNav && (
-            <button className="btn" onClick={openMyReservations}>
-              My Reservations
-            </button>
+            <>
+              <button
+                type="button"
+                className="rounded-lg bg-pine px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-pine-dark"
+                onClick={openReserveModal}
+              >
+                Reserve a Table
+              </button>
+              <button className="btn" onClick={openMyReservations}>
+                My Reservations
+              </button>
+            </>
           )}
 
           {showOwnerNav && (
-            <button className="btn primary" onClick={() => setEditing({})}>
-              Add restaurant
-            </button>
+            <>
+              <button className="btn" onClick={openOwnerReservations}>
+                Manage Tables & Reservations
+              </button>
+              <button className="btn primary" onClick={() => setEditing({})}>
+                Add restaurant
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -255,10 +249,6 @@ export default function App() {
               onDelete={() => handleDelete(r._id)}
               onViewMenu={(res) => setActiveView({ type: "menu", restaurant: res, mode: "customer" })}
               onManageMenu={(res) => setActiveView({ type: "menu", restaurant: res, mode: "owner" })}
-              onReserveTable={(res) => setReservingRestaurant(res)}
-              onManageReservations={(res) =>
-                setActiveView({ type: "owner-reservations", restaurant: res })
-              }
             />
           ))}
         </main>
@@ -268,10 +258,9 @@ export default function App() {
         <RestaurantForm initial={editing} onSave={handleSave} onClose={() => setEditing(null)} />
       )}
 
-      {reservingRestaurant && (
+      {reserveModalOpen && (
         <TableReservationModal
-          restaurant={reservingRestaurant}
-          onClose={() => setReservingRestaurant(null)}
+          onClose={() => setReserveModalOpen(false)}
           onViewMyReservations={openMyReservations}
         />
       )}

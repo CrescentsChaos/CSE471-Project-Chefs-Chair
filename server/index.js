@@ -11,7 +11,10 @@ app.use(express.json());
 // Serve uploaded dish images
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
+const reservationController = require("./controllers/reservationController");
+
 app.use("/api/restaurants", require("./routes/restaurants"));
+app.get("/api/venue", reservationController.getVenueConfig);
 app.use("/api/reservations", require("./routes/reservationRoutes"));
 app.use("/api", require("./routes/menuRoutes"));
 

@@ -1,4 +1,4 @@
-// Server calls for the Table Reservation module.
+// Server calls for Chef's Chair global Table Reservation & Venue module.
 // Follows the same devUser (x-user-id / x-user-role) header convention as menuApi.js.
 
 let devCustomer = { id: 'dev-customer', role: 'customer' };
@@ -44,48 +44,59 @@ async function request(path, { method = 'GET', body, as = 'customer' } = {}) {
   return data;
 }
 
-// Owner: update restaurant tables, openingHours, and slotDurationMinutes
-export const updateRestaurantTables = (restaurantId, payload) =>
-  request(`/restaurants/${restaurantId}/tables`, { method: 'PUT', body: payload, as: 'owner' });
+// Global Chef's Chair Venue Config
+export const fetchVenueConfig = () =>
+  request('/reservations/venue', { as: 'customer' });
 
-// Customer/Public: query available 30-min time slots and matching free tables
-export const fetchAvailability = ({ restaurantId, date, partySize, seatingPreference }) => {
+export const updateVenueConfig = (payload) =>
+  request('/reservations/venue', { method: 'PUT', body: payload, as: 'owner' });
+
+// Customer/Public: query available time slots and matching free tables globally for Chef's Chair
+export const fetchAvailability = ({ date, partySize, seatingArea }) => {
   const params = new URLSearchParams({
-    restaurantId,
     date,
     partySize: String(partySize),
   });
-  if (seatingPreference && seatingPreference !== 'any') {
-    params.set('seatingPreference', seatingPreference);
+  if (seatingArea && seatingArea !== 'any') {
+    params.set('seatingArea', seatingArea);
   }
   return request(`/reservations/availability?${params.toString()}`, { as: 'customer' });
 };
 
-// Customer: create a reservation
+// Customer: create a reservation directly at Chef's Chair
 export const createReservation = (payload) =>
   request('/reservations', { method: 'POST', body: payload, as: 'customer' });
 
-// Customer: list all reservations belonging to the active customer
-export const fetchMyReservations = () =>
-  request('/reservations/my', { as: 'customer' });
+// Customer: list reservations for the active customer (supports optional date, status, customerEmail, customerPhone)
+export const fetchMyReservations = (filters = {}) => {
+  const params = new URLSearchParams();
+  if (filters.date) params.set('date', filters.date);
+  if (filters.status && filters.status !== 'All') params.set('status', filters.status);
+  if (filters.customerEmail) params.set('customerEmail', filters.customerEmail);
+  if (filters.customerPhone) params.set('customerPhone', filters.customerPhone);
+  const qs = params.toString();
+  return request(`/reservations${qs ? `?${qs}` : ''}`, { as: 'customer' });
+};
 
-// Customer: modify date, time, party size, seating preference, or table
+// Customer: modify date, timeSlot, partySize, seatingArea, tableNumber, or notes
 export const modifyReservation = (id, payload) =>
   request(`/reservations/${id}`, { method: 'PATCH', body: payload, as: 'customer' });
 
 // Customer: cancel a Pending or Confirmed reservation
 export const cancelReservation = (id) =>
-  request(`/reservations/${id}/cancel`, { method: 'PATCH', as: 'customer' });
+  request(`/reservations/${id}`, { method: 'PATCH', body: { status: 'Cancelled' }, as: 'customer' });
 
-// Owner: list incoming reservations for a restaurant with optional date/status filters
-export const fetchRestaurantReservations = (restaurantId, filters = {}) => {
+// Owner: list all reservations for Chef's Chair with optional filters
+export const fetchVenueReservations = (filters = {}) => {
   const params = new URLSearchParams();
   if (filters.date) params.set('date', filters.date);
   if (filters.status && filters.status !== 'All') params.set('status', filters.status);
+  if (filters.customerEmail) params.set('customerEmail', filters.customerEmail);
+  if (filters.customerPhone) params.set('customerPhone', filters.customerPhone);
   const qs = params.toString();
-  return request(`/reservations/restaurant/${restaurantId}${qs ? `?${qs}` : ''}`, { as: 'owner' });
+  return request(`/reservations${qs ? `?${qs}` : ''}`, { as: 'owner' });
 };
 
-// Owner: transition reservation status (Confirmed, Declined, Checked-In, Completed)
+// Owner: transition reservation status (Confirmed, Declined, CheckedIn, Completed, NoShow)
 export const updateReservationStatus = (id, status) =>
   request(`/reservations/${id}/status`, { method: 'PATCH', body: { status }, as: 'owner' });

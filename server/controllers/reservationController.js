@@ -1,5 +1,5 @@
-const Restaurant = require("../models/Restaurant");
-const { SEATING_AREAS } = require("../models/Restaurant");
+const VenueConfig = require("../models/VenueConfig");
+const { SEATING_AREAS, TIME_REGEX } = require("../models/VenueConfig");
 const Reservation = require("../models/Reservation");
 const {
   RESERVATION_STATUSES,
@@ -7,14 +7,11 @@ const {
   MODIFIABLE_STATUSES,
   OWNER_ALLOWED_STATUSES,
 } = require("../models/Reservation");
-const { asyncHandler, httpError, assertRestaurantOwner } = require("../utils/helpers");
+const { asyncHandler, httpError } = require("../utils/helpers");
 
-const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
-const SLOT_INTERVAL_MINUTES = 30;
 const CUTOFF_MS = 2 * 60 * 60 * 1000; // 2-hour modification/cancellation cutoff
 
-// Convert "HH:mm" into total minutes from midnight
 function parseTimeMinutes(value, label = "Time") {
   if (typeof value !== "string" || !TIME_REGEX.test(value)) {
     throw httpError(400, `${label} must be in 24-hour HH:mm format`);
@@ -23,14 +20,12 @@ function parseTimeMinutes(value, label = "Time") {
   return hours * 60 + minutes;
 }
 
-// Convert total minutes from midnight into "HH:mm"
 function formatMinutes(totalMinutes) {
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
-// Validate "YYYY-MM-DD" as a real calendar date
 function assertValidDate(dateStr) {
   if (typeof dateStr !== "string") {
     throw httpError(400, "date must be in YYYY-MM-DD format");
@@ -61,51 +56,77 @@ function parsePartySize(raw) {
   return size;
 }
 
-function normalizeSeatingPreference(seatingPreference) {
-  if (!seatingPreference || seatingPreference === "any") return null;
-  if (!SEATING_AREAS.includes(seatingPreference)) {
+function normalizeSeatingArea(rawArea) {
+  if (!rawArea || rawArea === "any") return null;
+  if (!SEATING_AREAS.includes(rawArea)) {
     throw httpError(
       400,
-      `seatingPreference must be one of: ${SEATING_AREAS.join(", ")}, or any`
+      `seatingArea must be one of: ${SEATING_AREAS.join(", ")}, or any`
     );
   }
-  return seatingPreference;
+  return rawArea;
 }
 
-function getRestaurantSchedule(restaurant) {
-  const open = restaurant.openingHours?.open || "10:00";
-  const close = restaurant.openingHours?.close || "22:00";
-  const slotDurationMinutes = restaurant.slotDurationMinutes || 90;
-  const openMinutes = parseTimeMinutes(open, "Restaurant opening time");
-  const closeMinutes = parseTimeMinutes(close, "Restaurant closing time");
+function normalizeStatusInput(status) {
+  if (!status) return status;
+  const trimmed = String(status).trim();
+  const map = {
+    "checked-in": "CheckedIn",
+    checkedin: "CheckedIn",
+    "no-show": "NoShow",
+    noshow: "NoShow",
+    pending: "Pending",
+    confirmed: "Confirmed",
+    declined: "Declined",
+    cancelled: "Cancelled",
+    completed: "Completed",
+  };
+  return map[trimmed.toLowerCase()] || trimmed;
+}
+
+function getVenueSchedule(venue) {
+  const openTime = venue.openingHours?.openTime || "10:00";
+  const closeTime = venue.openingHours?.closeTime || "22:00";
+  const slotDurationMinutes = venue.openingHours?.slotDurationMinutes ?? 30;
+  const reservationDurationMinutes = venue.openingHours?.reservationDurationMinutes ?? 90;
+
+  const openMinutes = parseTimeMinutes(openTime, "Opening time");
+  const closeMinutes = parseTimeMinutes(closeTime, "Closing time");
   if (openMinutes >= closeMinutes) {
-    throw httpError(400, "Restaurant opening hours are invalid");
+    throw httpError(400, "Venue opening hours are invalid");
   }
-  return { open, close, openMinutes, closeMinutes, slotDurationMinutes };
+
+  return {
+    openTime,
+    closeTime,
+    openMinutes,
+    closeMinutes,
+    slotDurationMinutes,
+    reservationDurationMinutes,
+  };
 }
 
-function computeValidatedSlot(restaurant, startTime) {
-  const schedule = getRestaurantSchedule(restaurant);
-  const startMinutes = parseTimeMinutes(startTime, "startTime");
-  const endMinutes = startMinutes + schedule.slotDurationMinutes;
+function computeValidatedSlot(venue, timeSlot) {
+  const schedule = getVenueSchedule(venue);
+  const startMinutes = parseTimeMinutes(timeSlot, "timeSlot");
+  const endMinutes = startMinutes + schedule.reservationDurationMinutes;
 
   if (startMinutes < schedule.openMinutes || endMinutes > schedule.closeMinutes) {
     throw httpError(
       400,
-      `Selected time must allow a ${schedule.slotDurationMinutes}-minute dining slot within opening hours (${schedule.open} - ${schedule.close})`
+      `Selected time must allow a ${schedule.reservationDurationMinutes}-minute reservation within opening hours (${schedule.openTime} - ${schedule.closeTime})`
     );
   }
 
   return {
-    startTime: formatMinutes(startMinutes),
+    timeSlot: formatMinutes(startMinutes),
     endTime: formatMinutes(endMinutes),
     schedule,
   };
 }
 
-// Enforce the 2-hour cutoff before the reservation's scheduled local date & startTime
-function assertOutsideCutoff(dateStr, startTimeStr) {
-  const startTimestamp = new Date(`${dateStr}T${startTimeStr}:00`).getTime();
+function assertOutsideCutoff(dateStr, timeSlotStr) {
+  const startTimestamp = new Date(`${dateStr}T${timeSlotStr}:00`).getTime();
   if (Number.isNaN(startTimestamp)) {
     throw httpError(400, "Invalid reservation date or time");
   }
@@ -117,238 +138,392 @@ function assertOutsideCutoff(dateStr, startTimeStr) {
   }
 }
 
-async function hasTableConflict({ restaurantId, tableId, date, startTime, endTime, excludeReservationId }) {
-  const query = {
-    restaurant: restaurantId,
-    tableId,
-    date,
-    status: { $in: ACTIVE_RESERVATION_STATUSES },
-    startTime: { $lt: endTime },
-    endTime: { $gt: startTime },
-  };
-  if (excludeReservationId) {
-    query._id = { $ne: excludeReservationId };
-  }
-  return Boolean(await Reservation.exists(query));
+// Existing reservation [resStart, resEnd) blocks the table from (resStart - buffer) to (resEnd + buffer)
+function reservationsOverlapWithBuffer(reservation, reqStartMin, reqEndMin, bufferMinutes) {
+  const resStartMin = parseTimeMinutes(reservation.timeSlot, "Reservation start time");
+  const resEndMin = parseTimeMinutes(reservation.endTime, "Reservation end time");
+  return (
+    resStartMin - bufferMinutes < reqEndMin &&
+    resEndMin + bufferMinutes > reqStartMin
+  );
 }
 
-async function getConflictingTableIds({ restaurantId, date, startTime, endTime, excludeReservationId }) {
-  const query = {
-    restaurant: restaurantId,
-    date,
-    status: { $in: ACTIVE_RESERVATION_STATUSES },
-    startTime: { $lt: endTime },
-    endTime: { $gt: startTime },
-  };
-  if (excludeReservationId) {
-    query._id = { $ne: excludeReservationId };
-  }
-  const overlapping = await Reservation.find(query).select("tableId").lean();
-  return new Set(overlapping.map((r) => String(r.tableId)));
-}
-
-// Validate or auto-select the best fitting free table for a reservation slot
-async function selectTableForSlot({
-  restaurant,
+async function hasTableConflict({
+  tableNumber,
   date,
-  startTime,
+  timeSlot,
+  endTime,
+  bufferMinutes = 0,
+  excludeReservationId,
+}) {
+  const reqStartMin = parseTimeMinutes(timeSlot, "timeSlot");
+  const reqEndMin = parseTimeMinutes(endTime, "endTime");
+  const query = {
+    date,
+    tableNumber,
+    status: { $in: ACTIVE_RESERVATION_STATUSES },
+  };
+  if (excludeReservationId) {
+    query._id = { $ne: excludeReservationId };
+  }
+  const activeForTable = await Reservation.find(query).select("timeSlot endTime").lean();
+  return activeForTable.some((r) =>
+    reservationsOverlapWithBuffer(r, reqStartMin, reqEndMin, bufferMinutes)
+  );
+}
+
+async function getConflictingTableNumbers({
+  date,
+  timeSlot,
+  endTime,
+  bufferMinutes = 0,
+  excludeReservationId,
+}) {
+  const reqStartMin = parseTimeMinutes(timeSlot, "timeSlot");
+  const reqEndMin = parseTimeMinutes(endTime, "endTime");
+  const query = {
+    date,
+    status: { $in: ACTIVE_RESERVATION_STATUSES },
+  };
+  if (excludeReservationId) {
+    query._id = { $ne: excludeReservationId };
+  }
+  const activeReservations = await Reservation.find(query)
+    .select("tableNumber timeSlot endTime")
+    .lean();
+  return new Set(
+    activeReservations
+      .filter((r) => reservationsOverlapWithBuffer(r, reqStartMin, reqEndMin, bufferMinutes))
+      .map((r) => String(r.tableNumber))
+  );
+}
+
+function sortTablesByFit(tables) {
+  return [...tables].sort(
+    (a, b) => a.capacity - b.capacity || a.tableNumber.localeCompare(b.tableNumber)
+  );
+}
+
+// Validate a specifically chosen table or auto-select the best fitting free table globally in Chef's Chair
+async function selectTableForSlot({
+  venue,
+  date,
+  timeSlot,
   endTime,
   partySize,
-  seatingPreference,
+  seatingArea,
+  tableNumber,
   tableId,
   excludeReservationId,
 }) {
-  const areaFilter = normalizeSeatingPreference(seatingPreference);
-  const conflictIds = await getConflictingTableIds({
-    restaurantId: restaurant._id,
+  const areaFilter = normalizeSeatingArea(seatingArea);
+  const bufferMinutes = venue.openingHours?.slotDurationMinutes ?? 30;
+  const conflictNumbers = await getConflictingTableNumbers({
     date,
-    startTime,
+    timeSlot,
     endTime,
+    bufferMinutes,
     excludeReservationId,
   });
 
-  if (tableId) {
-    const chosen = restaurant.tables.id(tableId);
+  if (tableNumber || tableId) {
+    const chosen = tableId
+      ? venue.tables.id(tableId)
+      : venue.tables.find((t) => t.tableNumber === String(tableNumber).trim());
+
     if (!chosen || chosen.isActive === false) {
-      throw httpError(400, "Selected table is inactive or does not exist in this restaurant");
+      throw httpError(400, "Selected table is inactive or does not exist at Chef's Chair");
     }
     if (chosen.capacity < partySize) {
-      throw httpError(400, `Table ${chosen.label} seats ${chosen.capacity}, which is too small for a party of ${partySize}`);
+      throw httpError(
+        400,
+        `Table ${chosen.tableNumber} seats ${chosen.capacity}, which is too small for a party of ${partySize}`
+      );
     }
     if (areaFilter && chosen.seatingArea !== areaFilter) {
-      throw httpError(400, `Table ${chosen.label} is in ${chosen.seatingArea}, not ${areaFilter}`);
+      throw httpError(
+        400,
+        `Table ${chosen.tableNumber} is in ${chosen.seatingArea}, not ${areaFilter}`
+      );
     }
-    if (conflictIds.has(String(chosen._id))) {
-      throw httpError(409, `Table ${chosen.label} is already booked for this time slot`);
+    if (conflictNumbers.has(String(chosen.tableNumber))) {
+      throw httpError(
+        409,
+        `Table ${chosen.tableNumber} is already booked for this time slot`
+      );
     }
     return chosen;
   }
 
-  const matchingTables = restaurant.tables
-    .filter(
+  const matchingTables = sortTablesByFit(
+    (venue.tables || []).filter(
       (t) =>
         t.isActive !== false &&
         t.capacity >= partySize &&
         (!areaFilter || t.seatingArea === areaFilter)
     )
-    .sort((a, b) => a.capacity - b.capacity || a.label.localeCompare(b.label));
+  );
 
   if (matchingTables.length === 0) {
-    throw httpError(400, "No active tables in this restaurant match the requested party size and seating preference");
+    throw httpError(
+      400,
+      "No active tables at Chef's Chair match the requested party size and seating area"
+    );
   }
 
-  const freeTable = matchingTables.find((t) => !conflictIds.has(String(t._id)));
+  const freeTable = matchingTables.find((t) => !conflictNumbers.has(String(t.tableNumber)));
   if (!freeTable) {
     throw httpError(409, "No matching tables are available for the selected time slot");
   }
   return freeTable;
 }
 
-// GET /api/reservations/availability?restaurantId=...&date=YYYY-MM-DD&partySize=2&seatingPreference=indoor
+// GET /api/reservations/venue   (also mounted at GET /api/venue)
+exports.getVenueConfig = asyncHandler(async (req, res) => {
+  const venue = await VenueConfig.getSingleton();
+  res.json(venue);
+});
+
+// PUT /api/reservations/venue   (owner/admin)
+exports.updateVenueConfig = asyncHandler(async (req, res) => {
+  const venue = await VenueConfig.getSingleton();
+  const { venueName, openingHours, tables } = req.body;
+
+  if (venueName !== undefined) {
+    if (!String(venueName).trim()) {
+      throw httpError(400, "venueName cannot be empty");
+    }
+    venue.venueName = String(venueName).trim();
+  }
+
+  if (openingHours !== undefined) {
+    if (typeof openingHours !== "object" || openingHours === null || Array.isArray(openingHours)) {
+      throw httpError(400, "openingHours must be an object");
+    }
+
+    const nextOpenTime =
+      openingHours.openTime ?? openingHours.open ?? venue.openingHours?.openTime ?? "10:00";
+    const nextCloseTime =
+      openingHours.closeTime ?? openingHours.close ?? venue.openingHours?.closeTime ?? "22:00";
+    const nextSlotDuration =
+      openingHours.slotDurationMinutes !== undefined
+        ? Number(openingHours.slotDurationMinutes)
+        : venue.openingHours?.slotDurationMinutes ?? 30;
+    const nextReservationDuration =
+      openingHours.reservationDurationMinutes !== undefined
+        ? Number(openingHours.reservationDurationMinutes)
+        : venue.openingHours?.reservationDurationMinutes ?? 90;
+
+    const openMin = parseTimeMinutes(nextOpenTime, "openTime");
+    const closeMin = parseTimeMinutes(nextCloseTime, "closeTime");
+    if (openMin >= closeMin) {
+      throw httpError(400, "Opening time must be earlier than closing time");
+    }
+    if (!Number.isFinite(nextSlotDuration) || nextSlotDuration < 0) {
+      throw httpError(400, "slotDurationMinutes must be 0 or greater");
+    }
+    if (!Number.isFinite(nextReservationDuration) || nextReservationDuration < 30) {
+      throw httpError(400, "reservationDurationMinutes must be at least 30");
+    }
+
+    venue.openingHours = {
+      openTime: nextOpenTime,
+      closeTime: nextCloseTime,
+      slotDurationMinutes: nextSlotDuration,
+      reservationDurationMinutes: nextReservationDuration,
+    };
+  }
+
+  if (tables !== undefined) {
+    if (!Array.isArray(tables)) {
+      throw httpError(400, "tables must be an array");
+    }
+
+    const seenNumbers = new Set();
+    venue.tables = tables.map((t) => {
+      const tableNumber = String(t.tableNumber ?? t.label ?? "").trim();
+      if (!tableNumber) {
+        throw httpError(400, "Each table must have a tableNumber");
+      }
+      const key = tableNumber.toLowerCase();
+      if (seenNumbers.has(key)) {
+        throw httpError(400, `Duplicate tableNumber "${tableNumber}" is not allowed`);
+      }
+      seenNumbers.add(key);
+
+      return {
+        ...(t._id ? { _id: t._id } : {}),
+        tableNumber,
+        capacity: Number(t.capacity),
+        seatingArea: t.seatingArea,
+        isActive: t.isActive === undefined ? true : Boolean(t.isActive),
+      };
+    });
+  }
+
+  await venue.save();
+  res.json(venue);
+});
+
+// GET /api/reservations/availability?date=YYYY-MM-DD&partySize=2&seatingArea=indoor
 exports.getAvailability = asyncHandler(async (req, res) => {
-  const { restaurantId, date, partySize, seatingPreference } = req.query;
-  if (!restaurantId) throw httpError(400, "restaurantId is required");
+  const { date, partySize } = req.query;
+  const rawArea = req.query.seatingArea ?? req.query.seatingPreference;
+
   assertValidDate(date);
   const parsedPartySize = parsePartySize(partySize);
-  const areaFilter = normalizeSeatingPreference(seatingPreference);
+  const areaFilter = normalizeSeatingArea(rawArea);
 
-  const restaurant = await Restaurant.findById(restaurantId).lean();
-  if (!restaurant) throw httpError(404, "Restaurant not found");
+  const venue = await VenueConfig.getSingleton();
+  const schedule = getVenueSchedule(venue);
 
-  const schedule = getRestaurantSchedule(restaurant);
-  const matchingTables = (restaurant.tables || [])
-    .filter(
+  const matchingTables = sortTablesByFit(
+    (venue.tables || []).filter(
       (t) =>
         t.isActive !== false &&
         t.capacity >= parsedPartySize &&
         (!areaFilter || t.seatingArea === areaFilter)
     )
-    .sort((a, b) => a.capacity - b.capacity || a.label.localeCompare(b.label));
+  );
 
   if (matchingTables.length === 0) {
     return res.json({
-      restaurantId: restaurant._id,
+      venueName: venue.venueName,
       date,
       partySize: parsedPartySize,
-      seatingPreference: areaFilter || "any",
-      slotDurationMinutes: schedule.slotDurationMinutes,
-      openingHours: { open: schedule.open, close: schedule.close },
+      seatingArea: areaFilter || "any",
+      openingHours: {
+        openTime: schedule.openTime,
+        closeTime: schedule.closeTime,
+        slotDurationMinutes: schedule.slotDurationMinutes,
+        reservationDurationMinutes: schedule.reservationDurationMinutes,
+      },
       availableSlots: [],
     });
   }
 
   const activeReservations = await Reservation.find({
-    restaurant: restaurant._id,
     date,
     status: { $in: ACTIVE_RESERVATION_STATUSES },
   })
-    .select("tableId startTime endTime")
+    .select("tableNumber timeSlot endTime")
     .lean();
 
   const availableSlots = [];
+  const stepMinutes = schedule.reservationDurationMinutes + schedule.slotDurationMinutes;
   for (
     let startMin = schedule.openMinutes;
-    startMin + schedule.slotDurationMinutes <= schedule.closeMinutes;
-    startMin += SLOT_INTERVAL_MINUTES
+    startMin + schedule.reservationDurationMinutes <= schedule.closeMinutes;
+    startMin += stepMinutes
   ) {
+    const endMin = startMin + schedule.reservationDurationMinutes;
     const candidateStart = formatMinutes(startMin);
-    const candidateEnd = formatMinutes(startMin + schedule.slotDurationMinutes);
+    const candidateEnd = formatMinutes(endMin);
 
-    const bookedTableIds = new Set(
+    const bookedNumbers = new Set(
       activeReservations
-        .filter((r) => r.startTime < candidateEnd && r.endTime > candidateStart)
-        .map((r) => String(r.tableId))
+        .filter((r) =>
+          reservationsOverlapWithBuffer(r, startMin, endMin, schedule.slotDurationMinutes)
+        )
+        .map((r) => String(r.tableNumber))
     );
 
-    const freeTables = matchingTables
-      .filter((t) => !bookedTableIds.has(String(t._id)))
+    const availableTables = matchingTables
+      .filter((t) => !bookedNumbers.has(String(t.tableNumber)))
       .map((t) => ({
         _id: t._id,
-        label: t.label,
+        tableNumber: t.tableNumber,
         seatingArea: t.seatingArea,
         capacity: t.capacity,
       }));
 
-    if (freeTables.length > 0) {
+    if (availableTables.length > 0) {
       availableSlots.push({
-        startTime: candidateStart,
+        timeSlot: candidateStart,
         endTime: candidateEnd,
-        availableTables: freeTables,
+        availableTables,
       });
     }
   }
 
   res.json({
-    restaurantId: restaurant._id,
+    venueName: venue.venueName,
     date,
     partySize: parsedPartySize,
-    seatingPreference: areaFilter || "any",
-    slotDurationMinutes: schedule.slotDurationMinutes,
-    openingHours: { open: schedule.open, close: schedule.close },
+    seatingArea: areaFilter || "any",
+    openingHours: {
+      openTime: schedule.openTime,
+      closeTime: schedule.closeTime,
+      slotDurationMinutes: schedule.slotDurationMinutes,
+      reservationDurationMinutes: schedule.reservationDurationMinutes,
+    },
     availableSlots,
   });
 });
 
-// POST /api/reservations   (customer)
+// POST /api/reservations   (customer books directly at Chef's Chair)
 exports.createReservation = asyncHandler(async (req, res) => {
   const {
-    restaurantId,
     date,
-    startTime,
     partySize,
-    seatingPreference,
+    tableNumber,
     tableId,
     customerName,
+    customerEmail,
     customerPhone,
     specialRequests,
   } = req.body;
+  const rawTimeSlot = req.body.timeSlot ?? req.body.startTime;
+  const rawSeatingArea = req.body.seatingArea ?? req.body.seatingPreference;
 
-  if (!restaurantId) throw httpError(400, "restaurantId is required");
   if (!customerName || !String(customerName).trim()) {
     throw httpError(400, "customerName is required");
   }
   assertValidDate(date);
   const parsedPartySize = parsePartySize(partySize);
 
-  const restaurant = await Restaurant.findById(restaurantId);
-  if (!restaurant) throw httpError(404, "Restaurant not found");
-
-  const { startTime: normalizedStart, endTime } = computeValidatedSlot(restaurant, startTime);
+  const venue = await VenueConfig.getSingleton();
+  const { timeSlot: normalizedSlot, endTime } = computeValidatedSlot(venue, rawTimeSlot);
 
   const chosenTable = await selectTableForSlot({
-    restaurant,
+    venue,
     date,
-    startTime: normalizedStart,
+    timeSlot: normalizedSlot,
     endTime,
     partySize: parsedPartySize,
-    seatingPreference,
+    seatingArea: rawSeatingArea,
+    tableNumber,
     tableId,
   });
 
-  // Final verification immediately before insert to guard against double-booking
+  // Final check immediately before insert to prevent global double-booking
   const conflict = await hasTableConflict({
-    restaurantId: restaurant._id,
-    tableId: chosenTable._id,
+    tableNumber: chosenTable.tableNumber,
     date,
-    startTime: normalizedStart,
+    timeSlot: normalizedSlot,
     endTime,
+    bufferMinutes: venue.openingHours?.slotDurationMinutes ?? 30,
   });
   if (conflict) {
-    throw httpError(409, `Table ${chosenTable.label} was just booked for this time slot`);
+    throw httpError(
+      409,
+      `Table ${chosenTable.tableNumber} was just booked for this time slot`
+    );
   }
 
   const reservation = await Reservation.create({
-    restaurant: restaurant._id,
+    venueName: venue.venueName,
     customerId: String(req.user.id),
     customerName: String(customerName).trim(),
+    customerEmail: customerEmail ? String(customerEmail).trim().toLowerCase() : "",
     customerPhone: customerPhone ? String(customerPhone).trim() : "",
     date,
-    startTime: normalizedStart,
+    timeSlot: normalizedSlot,
     endTime,
     partySize: parsedPartySize,
-    seatingPreference: chosenTable.seatingArea,
+    seatingArea: chosenTable.seatingArea,
+    tableNumber: chosenTable.tableNumber,
     tableId: chosenTable._id,
-    tableLabel: chosenTable.label,
     specialRequests: specialRequests ? String(specialRequests).trim() : "",
     status: "Pending",
   });
@@ -356,16 +531,44 @@ exports.createReservation = asyncHandler(async (req, res) => {
   res.status(201).json(reservation);
 });
 
-// GET /api/reservations/my   (customer)
-exports.getMyReservations = asyncHandler(async (req, res) => {
-  const reservations = await Reservation.find({ customerId: String(req.user.id) })
-    .populate("restaurant", "name location")
-    .sort({ date: 1, startTime: 1 })
+// GET /api/reservations   (global list; customers see their own, owners/admins see all with filters)
+exports.listReservations = asyncHandler(async (req, res) => {
+  const filter = {};
+
+  if (!["owner", "admin"].includes(req.user.role)) {
+    filter.customerId = String(req.user.id);
+  }
+
+  if (req.query.date) {
+    filter.date = assertValidDate(req.query.date);
+  }
+
+  if (req.query.status && req.query.status !== "All") {
+    const normalized = normalizeStatusInput(req.query.status);
+    if (!RESERVATION_STATUSES.includes(normalized)) {
+      throw httpError(
+        400,
+        `Invalid status filter. Must be one of: ${RESERVATION_STATUSES.join(", ")}`
+      );
+    }
+    filter.status = normalized;
+  }
+
+  if (req.query.customerEmail) {
+    filter.customerEmail = String(req.query.customerEmail).trim().toLowerCase();
+  }
+
+  if (req.query.customerPhone) {
+    filter.customerPhone = String(req.query.customerPhone).trim();
+  }
+
+  const reservations = await Reservation.find(filter)
+    .sort({ date: 1, timeSlot: 1 })
     .lean();
   res.json(reservations);
 });
 
-// PATCH /api/reservations/:id   (customer modifies existing Pending/Confirmed booking)
+// PATCH /api/reservations/:id   (customer modify or cancel within 2-hour cutoff)
 exports.updateReservation = asyncHandler(async (req, res) => {
   const reservation = await Reservation.findById(req.params.id);
   if (!reservation) throw httpError(404, "Reservation not found");
@@ -377,38 +580,46 @@ exports.updateReservation = asyncHandler(async (req, res) => {
     throw httpError(400, `Cannot modify a reservation with status ${reservation.status}`);
   }
 
-  assertOutsideCutoff(reservation.date, reservation.startTime);
+  assertOutsideCutoff(reservation.date, reservation.timeSlot);
 
-  const restaurant = await Restaurant.findById(reservation.restaurant);
-  if (!restaurant) throw httpError(404, "Restaurant not found");
+  // Support cancelling directly via PATCH /api/reservations/:id
+  const requestedStatus = normalizeStatusInput(req.body.status);
+  if (req.body.action === "cancel" || requestedStatus === "Cancelled") {
+    reservation.status = "Cancelled";
+    await reservation.save();
+    return res.json(reservation);
+  }
+
+  const venue = await VenueConfig.getSingleton();
 
   const nextDate = req.body.date !== undefined ? assertValidDate(req.body.date) : reservation.date;
-  const nextStartRaw = req.body.startTime !== undefined ? req.body.startTime : reservation.startTime;
+  const nextSlotRaw = req.body.timeSlot ?? req.body.startTime ?? reservation.timeSlot;
   const nextPartySize =
     req.body.partySize !== undefined ? parsePartySize(req.body.partySize) : reservation.partySize;
-  const requestedPreference =
-    req.body.seatingPreference !== undefined
-      ? req.body.seatingPreference
-      : reservation.seatingPreference;
+  const nextSeatingArea =
+    req.body.seatingArea ?? req.body.seatingPreference ?? reservation.seatingArea;
 
-  const { startTime: nextStart, endTime: nextEnd } = computeValidatedSlot(restaurant, nextStartRaw);
+  const { timeSlot: nextTimeSlot, endTime: nextEndTime } = computeValidatedSlot(venue, nextSlotRaw);
 
   let chosenTable;
-  if (req.body.tableId) {
+  if (req.body.tableNumber || req.body.tableId) {
     chosenTable = await selectTableForSlot({
-      restaurant,
+      venue,
       date: nextDate,
-      startTime: nextStart,
-      endTime: nextEnd,
+      timeSlot: nextTimeSlot,
+      endTime: nextEndTime,
       partySize: nextPartySize,
-      seatingPreference: requestedPreference,
+      seatingArea: nextSeatingArea,
+      tableNumber: req.body.tableNumber,
       tableId: req.body.tableId,
       excludeReservationId: reservation._id,
     });
   } else {
-    // Keep the existing table if it still satisfies the updated booking and has no conflict
-    const areaFilter = normalizeSeatingPreference(requestedPreference);
-    const currentTable = restaurant.tables.id(reservation.tableId);
+    const areaFilter = normalizeSeatingArea(nextSeatingArea);
+    const currentTable =
+      (reservation.tableId && venue.tables.id(reservation.tableId)) ||
+      venue.tables.find((t) => t.tableNumber === reservation.tableNumber);
+
     const currentFits =
       currentTable &&
       currentTable.isActive !== false &&
@@ -417,11 +628,11 @@ exports.updateReservation = asyncHandler(async (req, res) => {
 
     const currentConflict = currentFits
       ? await hasTableConflict({
-          restaurantId: restaurant._id,
-          tableId: currentTable._id,
+          tableNumber: currentTable.tableNumber,
           date: nextDate,
-          startTime: nextStart,
-          endTime: nextEnd,
+          timeSlot: nextTimeSlot,
+          endTime: nextEndTime,
+          bufferMinutes: venue.openingHours?.slotDurationMinutes ?? 30,
           excludeReservationId: reservation._id,
         })
       : true;
@@ -430,30 +641,33 @@ exports.updateReservation = asyncHandler(async (req, res) => {
       chosenTable = currentTable;
     } else {
       chosenTable = await selectTableForSlot({
-        restaurant,
+        venue,
         date: nextDate,
-        startTime: nextStart,
-        endTime: nextEnd,
+        timeSlot: nextTimeSlot,
+        endTime: nextEndTime,
         partySize: nextPartySize,
-        seatingPreference: requestedPreference,
+        seatingArea: nextSeatingArea,
         excludeReservationId: reservation._id,
       });
     }
   }
 
   reservation.date = nextDate;
-  reservation.startTime = nextStart;
-  reservation.endTime = nextEnd;
+  reservation.timeSlot = nextTimeSlot;
+  reservation.endTime = nextEndTime;
   reservation.partySize = nextPartySize;
-  reservation.seatingPreference = chosenTable.seatingArea;
+  reservation.seatingArea = chosenTable.seatingArea;
+  reservation.tableNumber = chosenTable.tableNumber;
   reservation.tableId = chosenTable._id;
-  reservation.tableLabel = chosenTable.label;
 
   if (req.body.customerName !== undefined) {
     if (!String(req.body.customerName).trim()) {
       throw httpError(400, "customerName cannot be empty");
     }
     reservation.customerName = String(req.body.customerName).trim();
+  }
+  if (req.body.customerEmail !== undefined) {
+    reservation.customerEmail = String(req.body.customerEmail).trim().toLowerCase();
   }
   if (req.body.customerPhone !== undefined) {
     reservation.customerPhone = String(req.body.customerPhone).trim();
@@ -466,7 +680,7 @@ exports.updateReservation = asyncHandler(async (req, res) => {
   res.json(reservation);
 });
 
-// PATCH /api/reservations/:id/cancel   (customer)
+// PATCH /api/reservations/:id/cancel   (customer cancel alias)
 exports.cancelReservation = asyncHandler(async (req, res) => {
   const reservation = await Reservation.findById(req.params.id);
   if (!reservation) throw httpError(404, "Reservation not found");
@@ -478,38 +692,17 @@ exports.cancelReservation = asyncHandler(async (req, res) => {
     throw httpError(400, `Cannot cancel a reservation with status ${reservation.status}`);
   }
 
-  assertOutsideCutoff(reservation.date, reservation.startTime);
+  assertOutsideCutoff(reservation.date, reservation.timeSlot);
 
   reservation.status = "Cancelled";
   await reservation.save();
   res.json(reservation);
 });
 
-// GET /api/reservations/restaurant/:restaurantId   (owner/admin)
-exports.getRestaurantReservations = asyncHandler(async (req, res) => {
-  await assertRestaurantOwner(req.params.restaurantId, req.user);
-
-  const filter = { restaurant: req.params.restaurantId };
-  if (req.query.date) {
-    filter.date = assertValidDate(req.query.date);
-  }
-  if (req.query.status) {
-    if (!RESERVATION_STATUSES.includes(req.query.status)) {
-      throw httpError(400, `Invalid status filter. Must be one of: ${RESERVATION_STATUSES.join(", ")}`);
-    }
-    filter.status = req.query.status;
-  }
-
-  const reservations = await Reservation.find(filter)
-    .sort({ date: 1, startTime: 1 })
-    .lean();
-  res.json(reservations);
-});
-
-// PATCH /api/reservations/:id/status   (owner/admin)
+// PATCH /api/reservations/:id/status   (owner/admin confirm, decline, check-in, complete, no-show)
 exports.updateReservationStatus = asyncHandler(async (req, res) => {
-  const { status } = req.body;
-  if (!OWNER_ALLOWED_STATUSES.includes(status)) {
+  const nextStatus = normalizeStatusInput(req.body.status);
+  if (!OWNER_ALLOWED_STATUSES.includes(nextStatus)) {
     throw httpError(
       400,
       `status must be one of: ${OWNER_ALLOWED_STATUSES.join(", ")}`
@@ -519,31 +712,32 @@ exports.updateReservationStatus = asyncHandler(async (req, res) => {
   const reservation = await Reservation.findById(req.params.id);
   if (!reservation) throw httpError(404, "Reservation not found");
 
-  await assertRestaurantOwner(reservation.restaurant, req.user);
-
   if (reservation.status === "Cancelled") {
     throw httpError(400, "Cannot update status of a reservation cancelled by the customer");
   }
 
-  // Re-activating a declined reservation into an active state requires confirming no conflict arose
   if (
     !ACTIVE_RESERVATION_STATUSES.includes(reservation.status) &&
-    ACTIVE_RESERVATION_STATUSES.includes(status)
+    ACTIVE_RESERVATION_STATUSES.includes(nextStatus)
   ) {
+    const venue = await VenueConfig.getSingleton();
     const conflict = await hasTableConflict({
-      restaurantId: reservation.restaurant,
-      tableId: reservation.tableId,
+      tableNumber: reservation.tableNumber,
       date: reservation.date,
-      startTime: reservation.startTime,
+      timeSlot: reservation.timeSlot,
       endTime: reservation.endTime,
+      bufferMinutes: venue.openingHours?.slotDurationMinutes ?? 30,
       excludeReservationId: reservation._id,
     });
     if (conflict) {
-      throw httpError(409, `Table ${reservation.tableLabel} is already booked for this time slot`);
+      throw httpError(
+        409,
+        `Table ${reservation.tableNumber} is already booked for this time slot`
+      );
     }
   }
 
-  reservation.status = status;
+  reservation.status = nextStatus;
   await reservation.save();
   res.json(reservation);
 });

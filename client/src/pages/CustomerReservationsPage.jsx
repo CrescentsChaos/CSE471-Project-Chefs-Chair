@@ -12,18 +12,20 @@ const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const CUTOFF_MESSAGE = 'Cannot modify/cancel within 2 hours of reservation';
 
 function isWithinCutoff(reservation, nowMs) {
-  const startMs = new Date(`${reservation.date}T${reservation.startTime}:00`).getTime();
+  const startMs = new Date(`${reservation.date}T${reservation.timeSlot}:00`).getTime();
   if (Number.isNaN(startMs)) return true;
   return startMs - nowMs < TWO_HOURS_MS;
 }
 
 function isUpcomingReservation(reservation, nowMs) {
-  if (['Cancelled', 'Declined', 'Completed'].includes(reservation.status)) return false;
-  const startMs = new Date(`${reservation.date}T${reservation.startTime}:00`).getTime();
+  if (['Cancelled', 'Declined', 'Completed', 'NoShow'].includes(reservation.status)) {
+    return false;
+  }
+  const startMs = new Date(`${reservation.date}T${reservation.timeSlot}:00`).getTime();
   return !Number.isNaN(startMs) && startMs >= nowMs;
 }
 
-export default function CustomerReservationsPage() {
+export default function CustomerReservationsPage({ onOpenReserveModal }) {
   const [reservations, setReservations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState(null); // { type: 'ok' | 'error', text }
@@ -58,10 +60,10 @@ export default function CustomerReservationsPage() {
   };
 
   const handleCancel = async (reservation) => {
-    const restName = reservation.restaurant?.name || 'this restaurant';
+    const venue = reservation.venueName || "Chef's Chair";
     if (
       !window.confirm(
-        `Cancel your reservation at ${restName} on ${reservation.date} at ${reservation.startTime}?`
+        `Cancel your reservation at ${venue} on ${reservation.date} at ${reservation.timeSlot}?`
       )
     ) {
       return;
@@ -93,7 +95,7 @@ export default function CustomerReservationsPage() {
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <h3 className="font-display text-lg text-stone-900">
-              {r.restaurant?.name || 'Restaurant'}
+              {r.venueName || "Chef's Chair"}
             </h3>
             <span
               className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${badgeClass}`}
@@ -102,22 +104,18 @@ export default function CustomerReservationsPage() {
             </span>
           </div>
 
-          {r.restaurant?.location && (
-            <p className="text-xs text-stone-500">{r.restaurant.location}</p>
-          )}
-
           <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-sm text-stone-700">
             <span>
               <strong>Date:</strong> {r.date}
             </span>
             <span>
-              <strong>Time:</strong> {r.startTime} – {r.endTime}
+              <strong>Time:</strong> {r.timeSlot} – {r.endTime}
             </span>
             <span>
               <strong>Party:</strong> {r.partySize} {r.partySize === 1 ? 'guest' : 'guests'}
             </span>
             <span className="capitalize">
-              <strong>Seating:</strong> {r.seatingPreference} · Table {r.tableLabel}
+              <strong>Seating:</strong> {r.seatingArea} · Table {r.tableNumber}
             </span>
           </div>
 
@@ -162,10 +160,12 @@ export default function CustomerReservationsPage() {
     <div className="mx-auto max-w-4xl space-y-8 text-stone-900">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl text-stone-900">My Reservations</h1>
+          <h1 className="font-display text-3xl text-stone-900">
+            My Reservations · Chef&apos;s Chair
+          </h1>
           <p className="mt-1 text-sm text-stone-600">
-            Track your upcoming and past table bookings. Modifications and cancellations are allowed
-            up to 2 hours before start time.
+            Track your upcoming and past Chef&apos;s Chair table bookings. Modifications and
+            cancellations are allowed up to 2 hours before start time.
           </p>
         </div>
 
@@ -208,8 +208,17 @@ export default function CustomerReservationsPage() {
         <div className="rounded-xl border border-dashed border-stone-300 bg-white p-10 text-center">
           <h2 className="font-display text-xl text-stone-900">No reservations yet</h2>
           <p className="mt-1 text-sm text-stone-600">
-            Go back to the restaurants list and click &ldquo;Reserve a Table&rdquo; to book a spot.
+            Reserve a table directly at Chef&apos;s Chair to dine with us.
           </p>
+          {onOpenReserveModal && (
+            <button
+              type="button"
+              onClick={onOpenReserveModal}
+              className="mt-4 rounded-md bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-dark"
+            >
+              Reserve a Table
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -240,7 +249,6 @@ export default function CustomerReservationsPage() {
       {editingReservation && (
         <TableReservationModal
           reservation={editingReservation}
-          restaurant={editingReservation.restaurant}
           onClose={() => setEditingReservation(null)}
           onSuccess={() => {
             setNotice({ type: 'ok', text: 'Reservation updated.' });
