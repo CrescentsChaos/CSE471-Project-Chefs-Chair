@@ -54,3 +54,31 @@ Uploads are PNG/JPG/WEBP, up to 5 MB, stored in `server/uploads`. The defaults a
 
 Still the temporary dev auth (`x-user-id` / `x-user-role` headers). When real login lands, only `server/middleware/auth.js` changes.
 Restrict `/api/qr/verify` and the owner routes to real staff accounts at that point.
+
+## Weather Forecast for Rooftop / Outdoor Seating (Module 2, Feature 3)
+
+Uses the free **OpenWeatherMap** API (geocoding + 5-day / 3-hour forecast). Set `OPENWEATHER_API_KEY` (and optionally `WEATHER_CITY`) in `server/.env`.
+New keys can take up to ~2 hours to activate.
+
+| Where | File |
+| --- | --- |
+| API logic | `server/services/weatherService.js` |
+| Mongoose models | `server/models/WeatherForecast.js`, `server/models/WeatherLog.js` |
+| Endpoints | `server/controllers/weatherController.js`, `server/routes/weatherRoutes.js` (`/api/weather/...`) |
+| Customer booking page | `client/src/weather/WeatherBanner.jsx` (inside `TableReservationModal`) |
+| Weather page | `client/src/weather/WeatherPage.jsx` (Home -> "Weather") |
+| Owner dashboard | `client/src/weather/OwnerWeatherPanel.jsx` (inside `OwnerReservationsPage`) |
+| Shared bits / API calls | `client/src/weather/weatherUi.jsx`, `weatherApi.js` |
+
+Rules (edit `judge()` in `weatherService.js`): rain chance >= 60% or thunderstorm or wind >= 50 km/h = **bad** (indoor table offered);
+rain >= 30% or wind >= 30 km/h or extreme temperature = **caution**.
+
+**Database (MongoDB `chefs-chair`, see it in Compass):**
+- `weatherforecasts` - every forecast slot fetched from OpenWeather is saved (one document per restaurant + date + time).
+  Repeat lookups are answered from here while the data is under 15 minutes old; if OpenWeather is unreachable, the last saved forecast is used.
+- `weatherlogs` - one document for **every** weather lookup (booking page, weather page, owner dashboard): who asked, date/time,
+  what was shown, and `source` (`openweather`, `database` or `database-backup`).
+- The owner dashboard shows a "MongoDB: N forecasts saved · N lookups logged" line that expands into the latest lookups.
+
+**Weather location:** Chef's Table uses `WEATHER_CITY` (default `Dhaka,BD`) from `server/.env`, or exact `WEATHER_LAT` / `WEATHER_LON` if you set them.
+Other restaurants use their address only when the map finds a place whose name appears in that address; otherwise `WEATHER_CITY` is used.

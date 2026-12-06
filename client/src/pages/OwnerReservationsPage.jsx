@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import OwnerWaitlist from '../components/OwnerWaitlist.jsx';
+import OwnerWeatherPanel from '../weather/OwnerWeatherPanel.jsx'; // Weather feature
 import {
   RESERVATION_STATUS_STYLES,
   SEATING_AREAS,
@@ -192,6 +193,9 @@ export default function OwnerReservationsPage({ restaurant, onRestaurantUpdated 
 
       {activeTab === 'reservations' ? (
         <section className="space-y-4">
+          {/* Weather feature: forecast for outdoor / rooftop bookings */}
+          <OwnerWeatherPanel restaurantId={restaurant._id} refreshKey={reservations} />
+
           {/* Filters */}
           <div className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-stone-200 bg-white p-4">
             <div className="flex flex-wrap items-center gap-2">

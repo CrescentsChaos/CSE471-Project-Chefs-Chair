@@ -8,6 +8,7 @@ import {
   modifyReservation,
   saveProfile,
 } from '../api/reservationApi';
+import WeatherBanner from '../weather/WeatherBanner.jsx'; // Weather feature
 
 // Local calendar YYYY-MM-DD (avoids UTC day-shift around midnight)
 function getTodayLocal() {
@@ -119,6 +120,10 @@ export default function TableReservationModal({
   const fullSlots = isModify ? [] : availability?.fullSlots || [];
   const activeSlot = availableSlots.find((s) => s.startTime === selectedStartTime);
   const matchingTables = activeSlot?.availableTables || [];
+
+  // Weather feature: which seating area is the customer about to sit in?
+  const chosenTable = matchingTables.find((t) => String(t._id) === String(selectedTableId));
+  const weatherArea = chosenTable?.seatingArea || seatingPreference;
 
   const isKeepingCurrentSlotInModify =
     isModify &&
@@ -480,6 +485,15 @@ export default function TableReservationModal({
                   )}
                 </>
               )}
+
+              {/* Weather feature: forecast + rain warning for outdoor / rooftop seats */}
+              <WeatherBanner
+                restaurantId={restaurantId}
+                date={date}
+                time={selectedFullSlot || selectedStartTime}
+                seatingArea={weatherArea}
+                onChooseIndoor={() => setSeatingPreference('indoor')}
+              />
             </section>
 
             {/* Step 3: Guest Details */}
