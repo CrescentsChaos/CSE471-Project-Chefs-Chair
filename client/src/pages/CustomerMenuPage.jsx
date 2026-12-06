@@ -1,19 +1,41 @@
 import { useEffect, useMemo, useState } from 'react';
 import { menuApi } from '../api/menuApi';
 import { DIETARY_TAGS } from '../constants';
+import { CURRENCY } from '../constants';
 import DishCard from '../components/DishCard';
+import OrderModal from '../components/OrderModal';
 
 // Customer screen: the public menu of one restaurant, grouped by category.
 // The server already hides unavailable dishes, so nothing extra to filter here.
-// Props: restaurantId, onAddToCart (optional - the Cart module will pass this later)
-export default function CustomerMenuPage({ restaurantId, onAddToCart }) {
+// Props: restaurantId, onViewMyOrders (opens the My Orders page after an order is placed)
+export default function CustomerMenuPage({ restaurantId, onViewMyOrders }) {
   const [menu, setMenu] = useState(null);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [activeTags, setActiveTags] = useState([]);
+  const [cart, setCart] = useState({}); // dishId -> { dish, quantity }
+  const [ordering, setOrdering] = useState(false);
+
+  const addToCart = (dish) =>
+    setCart((c) => ({ ...c, [dish._id]: { dish, quantity: Math.min(20, (c[dish._id]?.quantity || 0) + 1) } }));
+  const changeQty = (dishId, delta) =>
+    setCart((c) => {
+      const item = c[dishId];
+      if (!item) return c;
+      const quantity = Math.min(20, item.quantity + delta);
+      if (quantity <= 0) {
+        const { [dishId]: _removed, ...rest } = c;
+        return rest;
+      }
+      return { ...c, [dishId]: { ...item, quantity } };
+    });
+  const cartItems = Object.values(cart);
+  const cartCount = cartItems.reduce((n, i) => n + i.quantity, 0);
+  const cartTotal = cartItems.reduce((sum, i) => sum + i.dish.price * i.quantity, 0);
 
   useEffect(() => {
     setMenu(null);
+    setCart({});
     setError('');
     menuApi.getPublicMenu(restaurantId).then(setMenu).catch((e) => setError(e.message));
   }, [restaurantId]);
@@ -68,11 +90,34 @@ export default function CustomerMenuPage({ restaurantId, onAddToCart }) {
           {cat.description && <p className="mt-1 text-sm text-stone-600">{cat.description}</p>}
           <div className="mt-4 grid gap-3 lg:grid-cols-2">
             {cat.dishes.map((dish) => (
-              <DishCard key={dish._id} dish={dish} mode="customer" onAddToCart={onAddToCart} />
+              <DishCard key={dish._id} dish={dish} mode="customer" onAddToCart={addToCart} />
             ))}
           </div>
         </section>
       ))}
+
+      {cartCount > 0 && (
+        <div className="sticky bottom-4 mt-8 flex items-center justify-between gap-3 rounded-xl bg-pine px-4 py-3 text-white shadow-lg">
+          <span className="text-sm font-medium">
+            {cartCount} {cartCount === 1 ? 'item' : 'items'} · {CURRENCY}{cartTotal}
+          </span>
+          <button type="button" onClick={() => setOrdering(true)} className="rounded-md bg-white px-3 py-1.5 text-sm font-semibold text-pine hover:bg-pine-soft">
+            Review order
+          </button>
+        </div>
+      )}
+
+      {ordering && (
+        <OrderModal
+          restaurantId={restaurantId}
+          restaurantName={menu.restaurant.name}
+          cart={cartItems}
+          onChangeQty={changeQty}
+          onClose={() => setOrdering(false)}
+          onPlaced={() => setCart({})}
+          onViewOrders={() => onViewMyOrders && onViewMyOrders()}
+        />
+      )}
     </div>
   );
 }

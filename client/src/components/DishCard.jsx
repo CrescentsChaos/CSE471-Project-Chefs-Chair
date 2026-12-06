@@ -3,7 +3,7 @@ import { CURRENCY, SPECIAL_OPTIONS } from '../constants';
 const SPECIAL_LABEL = { daily: "Today's special", seasonal: 'Seasonal special' };
 
 // One dish. Used by BOTH pages:
-//   mode="customer" -> read only (pass onAddToCart later to show an "Add to cart" button)
+//   mode="customer" -> read only, plus an "Add to order" button when onAddToCart is passed
 //   mode="owner"    -> shows edit / delete / availability / special controls
 export default function DishCard({ dish, mode = 'customer', onEdit, onDelete, onToggle, onSpecial, onAddToCart }) {
   const isOwner = mode === 'owner';
@@ -57,7 +57,7 @@ export default function DishCard({ dish, mode = 'customer', onEdit, onDelete, on
         )}
 
         {!isOwner && onAddToCart && (
-          <button className="btn-primary mt-3" onClick={() => onAddToCart(dish)}>Add to cart</button>
+          <button className="btn-primary mt-3" onClick={() => onAddToCart(dish)}>Add to order</button>
         )}
       </div>
     </article>

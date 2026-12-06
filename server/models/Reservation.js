@@ -37,6 +37,12 @@ const reservationSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    customerEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: "",
+    },
     date: {
       type: String,
       required: [true, "Reservation date is required"],

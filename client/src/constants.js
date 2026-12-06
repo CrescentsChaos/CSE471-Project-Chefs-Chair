@@ -35,3 +35,14 @@ export const RESERVATION_STATUS_STYLES = {
   Cancelled: 'bg-stone-100 text-stone-500 border-stone-200',
 };
 
+
+// Brand pictures live in client/public. Replace the files (or change the paths) to use your own.
+export const BRAND = { logo: '/logo.svg', logoMark: '/logo-mark.svg', hero: '/hero.svg', name: "Chef's Chair" };
+
+export const ORDER_STATUS_STYLES = {
+  Pending: 'bg-amber-100 text-amber-800 border-amber-200',
+  Confirmed: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  Completed: 'bg-stone-200 text-stone-700 border-stone-300',
+  Declined: 'bg-red-100 text-red-800 border-red-200',
+  Cancelled: 'bg-stone-100 text-stone-500 border-stone-200',
+};

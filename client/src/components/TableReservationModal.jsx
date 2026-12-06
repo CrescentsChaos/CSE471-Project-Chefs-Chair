@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { SEATING_AREAS } from '../constants';
-import { createReservation, fetchAvailability, modifyReservation } from '../api/reservationApi';
+import {
+  createReservation,
+  fetchAvailability,
+  joinWaitlist,
+  loadProfile,
+  modifyReservation,
+  saveProfile,
+} from '../api/reservationApi';
 
 // Local calendar YYYY-MM-DD (avoids UTC day-shift around midnight)
 function getTodayLocal() {
@@ -34,8 +41,12 @@ export default function TableReservationModal({
   const [selectedStartTime, setSelectedStartTime] = useState(reservation?.startTime || '');
   const [selectedTableId, setSelectedTableId] = useState(reservation?.tableId || '');
 
-  const [customerName, setCustomerName] = useState(reservation?.customerName || '');
-  const [customerPhone, setCustomerPhone] = useState(reservation?.customerPhone || '');
+  const profile = useMemo(() => loadProfile(), []);
+  const [customerName, setCustomerName] = useState(reservation?.customerName || profile.name);
+  const [customerEmail, setCustomerEmail] = useState(reservation?.customerEmail || profile.email);
+  const [customerPhone, setCustomerPhone] = useState(reservation?.customerPhone || profile.phone);
+  const [selectedFullSlot, setSelectedFullSlot] = useState(''); // a fully booked start time the customer wants to queue for
+  const [waitlistEntry, setWaitlistEntry] = useState(null);
   const [specialRequests, setSpecialRequests] = useState(reservation?.specialRequests || '');
 
   const [submitting, setSubmitting] = useState(false);
@@ -52,6 +63,7 @@ export default function TableReservationModal({
 
     setLoadingSlots(true);
     setSlotsError('');
+    setSelectedFullSlot('');
 
     fetchAvailability({
       restaurantId,
@@ -104,6 +116,7 @@ export default function TableReservationModal({
   }, [restaurantId, date, partySize, seatingPreference]);
 
   const availableSlots = availability?.availableSlots || [];
+  const fullSlots = isModify ? [] : availability?.fullSlots || [];
   const activeSlot = availableSlots.find((s) => s.startTime === selectedStartTime);
   const matchingTables = activeSlot?.availableTables || [];
 
@@ -112,7 +125,15 @@ export default function TableReservationModal({
     date === reservation.date &&
     selectedStartTime === reservation.startTime;
 
+  const handleSelectFullSlot = (slot) => {
+    setSelectedFullSlot(slot.startTime);
+    setSelectedStartTime('');
+    setSelectedTableId('');
+    setSubmitError('');
+  };
+
   const handleSelectSlot = (slot) => {
+    setSelectedFullSlot('');
     setSelectedStartTime(slot.startTime);
     setSelectedTableId(slot.availableTables[0]?._id || '');
     setSubmitError('');
@@ -122,31 +143,41 @@ export default function TableReservationModal({
     e.preventDefault();
     setSubmitError('');
 
-    if (!selectedStartTime) {
-      setSubmitError('Please select an available time slot.');
+    if (!selectedStartTime && !selectedFullSlot) {
+      setSubmitError('Please select a time slot.');
       return;
     }
     if (!customerName.trim()) {
       setSubmitError('Please enter guest name.');
       return;
     }
+    if (!/^\S+@\S+\.\S+$/.test(customerEmail.trim())) {
+      setSubmitError('Please enter a valid email address.');
+      return;
+    }
 
     const payload = {
       date,
-      startTime: selectedStartTime,
+      startTime: selectedFullSlot || selectedStartTime,
       partySize: Number(partySize),
       seatingPreference,
       customerName: customerName.trim(),
+      customerEmail: customerEmail.trim(),
       customerPhone: customerPhone.trim(),
       specialRequests: specialRequests.trim(),
     };
 
-    if (selectedTableId) {
+    if (selectedTableId && !selectedFullSlot) {
       payload.tableId = selectedTableId;
     }
 
     setSubmitting(true);
     try {
+      saveProfile({ name: payload.customerName, email: payload.customerEmail, phone: payload.customerPhone });
+      if (selectedFullSlot) {
+        setWaitlistEntry(await joinWaitlist({ restaurantId, ...payload }));
+        return;
+      }
       const saved = isModify
         ? await modifyReservation(reservation._id, payload)
         : await createReservation({ restaurantId, ...payload });
@@ -170,7 +201,7 @@ export default function TableReservationModal({
         <div className="flex items-start justify-between gap-4 border-b border-stone-200 pb-4">
           <div>
             <h2 className="font-display text-2xl text-stone-900">
-              {isModify ? 'Modify Reservation' : `Reserve a Table · ${restaurantName}`}
+              {isModify ? 'Modify Reservation' : `Reserve a Seat · ${restaurantName}`}
             </h2>
             <p className="mt-0.5 text-sm text-stone-500">
               {availability?.openingHours
@@ -188,7 +219,44 @@ export default function TableReservationModal({
           </button>
         </div>
 
-        {confirmedBooking ? (
+        {waitlistEntry ? (
+          <div className="mt-6 space-y-4">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-950">
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">Waitlist</p>
+              <h3 className="mt-1 font-display text-xl">
+                {waitlistEntry.position === 1 ? "You're first in line" : `Queue position #${waitlistEntry.position}`}
+              </h3>
+              <p className="mt-2 text-sm">
+                {waitlistEntry.date} at {waitlistEntry.startTime} · {waitlistEntry.partySize}{' '}
+                {waitlistEntry.partySize === 1 ? 'guest' : 'guests'}.{' '}
+                {waitlistEntry.status === 'Offered'
+                  ? `A table is held for you. Confirm it in My Reservations within ${waitlistEntry.offerMinutes} minutes.`
+                  : `We'll notify you if a table opens. You then have ${waitlistEntry.offerMinutes} minutes to confirm.`}
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {onViewMyReservations && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onViewMyReservations();
+                  }}
+                  className="rounded-md border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100"
+                >
+                  Go to My Reservations
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-md bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-dark"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : confirmedBooking ? (
           <div className="mt-6 space-y-4">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950">
               <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
@@ -325,7 +393,7 @@ export default function TableReservationModal({
                 </p>
               )}
 
-              {!loadingSlots && !slotsError && availableSlots.length === 0 ? (
+              {!loadingSlots && !slotsError && availableSlots.length === 0 && fullSlots.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-600">
                   No tables match a party of {partySize} in{' '}
                   {seatingPreference === 'any' ? 'any seating area' : seatingPreference} on {date}.
@@ -353,6 +421,31 @@ export default function TableReservationModal({
                       );
                     })}
                   </div>
+
+                  {fullSlots.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      <p className="text-xs font-medium text-stone-600">Fully booked. Join the waitlist:</p>
+                      <div className="flex flex-wrap gap-2">
+                        {fullSlots.map((slot) => {
+                          const active = selectedFullSlot === slot.startTime;
+                          return (
+                            <button
+                              key={slot.startTime}
+                              type="button"
+                              onClick={() => handleSelectFullSlot(slot)}
+                              className={`rounded-full border border-dashed px-3.5 py-1.5 text-sm font-medium transition ${
+                                active
+                                  ? 'border-amber-600 bg-amber-100 text-amber-900'
+                                  : 'border-stone-300 bg-white text-stone-500 hover:border-amber-500'
+                              }`}
+                            >
+                              {slot.startTime} · Full
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {activeSlot && (
                     <div className="space-y-2 pt-1">
@@ -424,6 +517,20 @@ export default function TableReservationModal({
                 </div>
               </div>
               <div>
+                <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="res-email">
+                  Email
+                </label>
+                <input
+                  id="res-email"
+                  type="email"
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  required
+                  className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-pine focus:outline-none focus:ring-1 focus:ring-pine"
+                />
+              </div>
+              <div>
                 <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="res-requests">
                   Special Requests (optional)
                 </label>
@@ -455,13 +562,15 @@ export default function TableReservationModal({
               </button>
               <button
                 type="submit"
-                disabled={submitting || !selectedStartTime}
+                disabled={submitting || (!selectedStartTime && !selectedFullSlot)}
                 className="rounded-md bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-dark disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting
                   ? 'Saving…'
                   : isModify
                   ? 'Save Changes'
+                  : selectedFullSlot
+                  ? 'Join Waitlist'
                   : 'Confirm Reservation'}
               </button>
             </div>

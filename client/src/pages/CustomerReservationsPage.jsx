@@ -2,11 +2,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { RESERVATION_STATUS_STYLES } from '../constants';
 import {
   cancelReservation,
+  confirmWaitlistOffer,
   fetchMyReservations,
+  fetchMyWaitlist,
   getDevCustomer,
+  leaveWaitlist,
   setDevCustomer,
 } from '../api/reservationApi';
 import TableReservationModal from '../components/TableReservationModal.jsx';
+import QrCard from '../components/QrCard.jsx';
+
+function formatCountdown(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
 const CUTOFF_MESSAGE = 'Cannot modify/cancel within 2 hours of reservation';
@@ -25,6 +34,7 @@ function isUpcomingReservation(reservation, nowMs) {
 
 export default function CustomerReservationsPage() {
   const [reservations, setReservations] = useState([]);
+  const [waitlist, setWaitlist] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState(null); // { type: 'ok' | 'error', text }
   const [editingReservation, setEditingReservation] = useState(null);
@@ -34,8 +44,9 @@ export default function CustomerReservationsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchMyReservations();
+      const [data, queue] = await Promise.all([fetchMyReservations(), fetchMyWaitlist()]);
       setReservations(data);
+      setWaitlist(queue);
     } catch (err) {
       setNotice({ type: 'error', text: err.message });
     } finally {
@@ -43,11 +54,46 @@ export default function CustomerReservationsPage() {
     }
   }, []);
 
+  // quiet refresh (queue positions change, offers appear/expire)
+  const refreshQuietly = useCallback(() => {
+    Promise.all([fetchMyReservations(), fetchMyWaitlist()])
+      .then(([data, queue]) => {
+        setReservations(data);
+        setWaitlist(queue);
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     load();
-    const timer = setInterval(() => setNowMs(Date.now()), 30000);
-    return () => clearInterval(timer);
-  }, [load]);
+    const clock = setInterval(() => setNowMs(Date.now()), 1000);
+    const poll = setInterval(refreshQuietly, 15000);
+    return () => {
+      clearInterval(clock);
+      clearInterval(poll);
+    };
+  }, [load, refreshQuietly]);
+
+  const handleConfirmOffer = async (entry) => {
+    try {
+      await confirmWaitlistOffer(entry._id);
+      setNotice({ type: 'ok', text: 'Table confirmed.' });
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    }
+    await load();
+  };
+
+  const handleLeaveWaitlist = async (entry) => {
+    if (!window.confirm(`Leave the waitlist for ${entry.date} at ${entry.startTime}?`)) return;
+    try {
+      await leaveWaitlist(entry._id);
+      setNotice({ type: 'ok', text: 'You left the waitlist.' });
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    }
+    await load();
+  };
 
   const handleSwitchCustomer = (e) => {
     e.preventDefault();
@@ -130,6 +176,15 @@ export default function CustomerReservationsPage() {
           {blockedByCutoff && (
             <p className="text-xs font-medium text-amber-700">{CUTOFF_MESSAGE}</p>
           )}
+
+          {r.status === 'Confirmed' && r.qr && (
+            <div className="pt-2">
+              <QrCard qr={r.qr} title="Your check-in code" />
+            </div>
+          )}
+          {r.status === 'Checked-In' && (
+            <p className="pt-1 text-xs font-medium text-sky-700">Checked in. Enjoy your meal!</p>
+          )}
         </div>
 
         {canModifyOrCancel && (
@@ -202,13 +257,69 @@ export default function CustomerReservationsPage() {
         </p>
       )}
 
+      {waitlist.some((w) => ['Waiting', 'Offered'].includes(w.status)) && (
+        <section className="space-y-3">
+          <h2 className="font-display text-xl text-stone-900">Waitlist</h2>
+          {waitlist
+            .filter((w) => ['Waiting', 'Offered'].includes(w.status))
+            .map((w) => {
+              const remaining = w.offerExpiresAt ? new Date(w.offerExpiresAt).getTime() - nowMs : 0;
+              const offered = w.status === 'Offered';
+              return (
+                <article
+                  key={w._id}
+                  className={`flex flex-col justify-between gap-3 rounded-xl border p-5 sm:flex-row sm:items-center ${
+                    offered ? 'border-emerald-300 bg-emerald-50' : 'border-amber-200 bg-amber-50'
+                  }`}
+                >
+                  <div className="space-y-1 text-sm text-stone-800">
+                    <h3 className="font-display text-lg text-stone-900">
+                      {offered ? `Table ${w.offeredTableLabel} is held for you` : `Queue position #${w.position}`}
+                    </h3>
+                    <p>
+                      {w.restaurant?.name || "Chef's Table"} · {w.date} at {w.startTime} · {w.partySize}{' '}
+                      {w.partySize === 1 ? 'guest' : 'guests'}
+                      {w.seatingPreference !== 'any' ? ` · ${w.seatingPreference}` : ''}
+                    </p>
+                    {offered ? (
+                      <p className="font-medium text-emerald-800">
+                        {remaining > 0
+                          ? `Confirm within ${formatCountdown(remaining)}`
+                          : 'Offer expired'}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {offered && remaining > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmOffer(w)}
+                        className="rounded-md bg-pine px-3 py-1.5 text-sm font-semibold text-white hover:bg-pine-dark"
+                      >
+                        Confirm table
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleLeaveWaitlist(w)}
+                      className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-100"
+                    >
+                      {offered ? 'No thanks' : 'Leave waitlist'}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+        </section>
+      )}
+
       {loading ? (
         <p className="text-sm text-stone-500">Loading your reservations…</p>
       ) : reservations.length === 0 ? (
         <div className="rounded-xl border border-dashed border-stone-300 bg-white p-10 text-center">
           <h2 className="font-display text-xl text-stone-900">No reservations yet</h2>
           <p className="mt-1 text-sm text-stone-600">
-            Go back to the restaurants list and click &ldquo;Reserve a Table&rdquo; to book a spot.
+            Go back to the home page and click &ldquo;Reserve a Seat&rdquo; to book a spot at Chef&apos;s Table.
           </p>
         </div>
       ) : (

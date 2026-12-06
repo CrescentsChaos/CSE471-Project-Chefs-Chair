@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 84" role="img" aria-label="Chef's Chair">
+  <rect width="320" height="84" rx="20" fill="#1f4d3f"/>
+  <!-- mark -->
+  <g transform="translate(10 6) scale(0.75)">
+    <g fill="#fdf1d0">
+      <circle cx="34" cy="38" r="12"/>
+      <circle cx="48" cy="31" r="14"/>
+      <circle cx="62" cy="38" r="12"/>
+      <rect x="28" y="38" width="40" height="14" rx="2"/>
+    </g>
+    <rect x="28" y="52" width="40" height="7" rx="2" fill="#c98a00"/>
+    <rect x="22" y="68" width="52" height="5" rx="2.5" fill="#fdf1d0"/>
+    <rect x="45" y="73" width="6" height="12" fill="#fdf1d0"/>
+  </g>
+  <text x="92" y="53" font-family="Georgia, 'Times New Roman', serif" font-size="32" font-weight="700" fill="#fdf1d0">Chef's Chair</text>
+</svg>

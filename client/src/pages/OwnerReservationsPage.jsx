@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import OwnerWaitlist from '../components/OwnerWaitlist.jsx';
 import {
   RESERVATION_STATUS_STYLES,
   SEATING_AREAS,
@@ -159,7 +160,7 @@ export default function OwnerReservationsPage({ restaurant, onRestaurantUpdated 
             {restaurant.name} · Reservations & Tables
           </h1>
           <p className="mt-1 text-sm text-stone-600">
-            Manage incoming bookings and configure your seating floor plan and opening hours.
+            Seat bookings, waitlist, tables and opening hours.
           </p>
         </div>
 
@@ -335,7 +336,7 @@ export default function OwnerReservationsPage({ restaurant, onRestaurantUpdated 
                             onClick={() => handleStatusChange(r._id, 'Checked-In')}
                             className="rounded-md bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800"
                           >
-                            Check In
+                            Check In (manual)
                           </button>
                           <button
                             type="button"
@@ -361,6 +362,8 @@ export default function OwnerReservationsPage({ restaurant, onRestaurantUpdated 
               })}
             </div>
           )}
+
+          <OwnerWaitlist restaurantId={restaurant._id} />
         </section>
       ) : (
         <section className="space-y-6">

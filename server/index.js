@@ -3,6 +3,8 @@ const express = require("express");
 const cors = require("cors");
 const path = require("path");
 const mongoose = require("mongoose");
+const { ensureCentralRestaurant } = require("./utils/bootstrap");
+const { startWaitlistSweeper } = require("./services/waitlist");
 
 const app = express();
 app.use(cors());
@@ -13,6 +15,11 @@ app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.use("/api/restaurants", require("./routes/restaurants"));
 app.use("/api/reservations", require("./routes/reservationRoutes"));
+app.use("/api/waitlist", require("./routes/waitlistRoutes"));
+app.use("/api/notifications", require("./routes/notificationRoutes"));
+app.use("/api/orders", require("./routes/orderRoutes"));
+app.use("/api/qr", require("./routes/qrRoutes"));
+app.use("/api/branding", require("./routes/brandingRoutes"));
 app.use("/api", require("./routes/menuRoutes"));
 
 // Error handler: turns validation, cast, and HTTP errors into readable messages
@@ -30,8 +37,10 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 1530;
 mongoose
   .connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/chefs-chair")
-  .then(() => {
+  .then(async () => {
     console.log("MongoDB connected");
+    await ensureCentralRestaurant();
+    startWaitlistSweeper();
     app.listen(PORT, () => console.log(`API running on http://localhost:${PORT}`));
   })
   .catch((err) => {

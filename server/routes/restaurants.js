@@ -1,7 +1,8 @@
 const express = require("express");
 const Restaurant = require("../models/Restaurant");
 const { protect, requireRole } = require("../middleware/auth");
-const { asyncHandler, httpError, assertRestaurantOwner } = require("../utils/helpers");
+const { asyncHandler, httpError, assertRestaurantOwner, assertCentral } = require("../utils/helpers");
+const { processAllDates } = require("../services/waitlist");
 
 const router = express.Router();
 
@@ -20,6 +21,7 @@ function parseJsonField(value, fieldName) {
 // Normalize and validate restaurant reservation configuration fields in a request payload
 function normalizeRestaurantPayload(body) {
   const payload = { ...body };
+  delete payload.isCentral; // Chef's Table is created by the server, nobody can (un)set this flag
 
   if (payload.openingHours !== undefined) {
     const parsedHours = parseJsonField(payload.openingHours, "openingHours");
@@ -76,7 +78,7 @@ function assertValidOpeningHours(openingHours) {
 router.get(
   "/",
   asyncHandler(async (req, res) => {
-    res.json(await Restaurant.find().sort({ createdAt: -1 }));
+    res.json(await Restaurant.find().sort({ isCentral: -1, createdAt: -1 }));
   })
 );
 
@@ -85,6 +87,7 @@ router.post(
   "/",
   asyncHandler(async (req, res) => {
     const payload = normalizeRestaurantPayload(req.body);
+    delete payload.tables; // only Chef's Table has seats
     assertValidOpeningHours(payload.openingHours);
     const created = await Restaurant.create(payload);
     res.status(201).json(created);
@@ -99,6 +102,7 @@ router.put(
     if (!restaurant) throw httpError(404, "Restaurant not found");
 
     const payload = normalizeRestaurantPayload(req.body);
+    delete payload.tables; // seats are managed through PUT /:id/tables (Chef's Table only)
     if (payload.openingHours) {
       const mergedHours = {
         open: payload.openingHours.open ?? restaurant.openingHours?.open ?? "10:00",
@@ -121,6 +125,7 @@ router.put(
   requireRole("owner", "admin"),
   asyncHandler(async (req, res) => {
     const restaurant = await assertRestaurantOwner(req.params.id, req.user);
+    assertCentral(restaurant);
     const payload = normalizeRestaurantPayload(req.body);
 
     if (payload.openingHours !== undefined) {
@@ -141,6 +146,7 @@ router.put(
     }
 
     await restaurant.save();
+    await processAllDates(restaurant._id); // new/changed tables may help people on the waitlist
     res.json(restaurant);
   })
 );
@@ -149,8 +155,10 @@ router.put(
 router.delete(
   "/:id",
   asyncHandler(async (req, res) => {
-    const removed = await Restaurant.findByIdAndDelete(req.params.id);
-    if (!removed) throw httpError(404, "Restaurant not found");
+    const existing = await Restaurant.findById(req.params.id);
+    if (!existing) throw httpError(404, "Restaurant not found");
+    if (existing.isCentral) throw httpError(400, "Chef's Table is the central restaurant and cannot be deleted");
+    await existing.deleteOne();
     res.json({ message: "Restaurant deleted" });
   })
 );

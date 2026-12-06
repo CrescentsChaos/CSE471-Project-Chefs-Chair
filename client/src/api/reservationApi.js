@@ -24,7 +24,7 @@ export const setDevOwner = (userOrId) => {
   }
 };
 
-async function request(path, { method = 'GET', body, as = 'customer' } = {}) {
+async function request(path, { method = 'GET', body, form, as = 'customer' } = {}) {
   const actor = as === 'owner' ? devOwner : devCustomer;
   const headers = {
     'x-user-id': actor.id,
@@ -37,7 +37,7 @@ async function request(path, { method = 'GET', body, as = 'customer' } = {}) {
   const res = await fetch(`/api${path}`, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: form || (body !== undefined ? JSON.stringify(body) : undefined), // FormData sets its own content type
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || 'Request failed');
@@ -89,3 +89,61 @@ export const fetchRestaurantReservations = (restaurantId, filters = {}) => {
 // Owner: transition reservation status (Confirmed, Declined, Checked-In, Completed)
 export const updateReservationStatus = (id, status) =>
   request(`/reservations/${id}/status`, { method: 'PATCH', body: { status }, as: 'owner' });
+
+// ---------------------------------------------------------------------------
+// Waitlist, notifications, orders, QR verification
+// ---------------------------------------------------------------------------
+export { request };
+
+// Remember the customer's contact details on this device so forms are pre-filled
+const PROFILE_KEY = 'ct_customer_profile';
+export const loadProfile = () => {
+  try {
+    return { name: '', email: '', phone: '', ...JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}') };
+  } catch {
+    return { name: '', email: '', phone: '' };
+  }
+};
+export const saveProfile = (profile) => {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    /* storage unavailable: nothing to do */
+  }
+};
+
+// Waitlist (customer)
+export const joinWaitlist = (payload) => request('/waitlist', { method: 'POST', body: payload });
+export const fetchMyWaitlist = () => request('/waitlist/my');
+export const confirmWaitlistOffer = (id) => request(`/waitlist/${id}/confirm`, { method: 'POST' });
+export const leaveWaitlist = (id) => request(`/waitlist/${id}/leave`, { method: 'PATCH' });
+// Waitlist (owner)
+export const fetchRestaurantWaitlist = (restaurantId) =>
+  request(`/waitlist/restaurant/${restaurantId}`, { as: 'owner' });
+
+// Notifications (customer)
+export const fetchNotifications = () => request('/notifications');
+export const markNotificationRead = (id) => request(`/notifications/${id}/read`, { method: 'PATCH' });
+export const markAllNotificationsRead = () => request('/notifications/read-all', { method: 'PATCH' });
+
+// Orders (customer)
+export const createOrder = (payload) => request('/orders', { method: 'POST', body: payload });
+export const fetchMyOrders = () => request('/orders/my');
+export const cancelOrder = (id) => request(`/orders/${id}/cancel`, { method: 'PATCH' });
+// Orders (owner)
+export const fetchRestaurantOrders = (restaurantId, status) =>
+  request(`/orders/restaurant/${restaurantId}${status && status !== 'All' ? `?status=${status}` : ''}`, { as: 'owner' });
+export const updateOrderStatus = (id, status) =>
+  request(`/orders/${id}/status`, { method: 'PATCH', body: { status }, as: 'owner' });
+
+// Staff: verify a scanned QR code (checks in a reservation / confirms an order handover)
+export const verifyQr = (code) => request('/qr/verify', { method: 'POST', body: { code }, as: 'owner' });
+
+// Site pictures: slot is 'logo' or 'hero' (the background). Empty string = default picture.
+export const fetchBranding = () => request('/branding');
+export const uploadBrandingPicture = (slot, file) => {
+  const form = new FormData();
+  form.append('image', file);
+  return request(`/branding/${slot}`, { method: 'PUT', form, as: 'owner' });
+};
+export const resetBrandingPicture = (slot) => request(`/branding/${slot}`, { method: 'DELETE', as: 'owner' });

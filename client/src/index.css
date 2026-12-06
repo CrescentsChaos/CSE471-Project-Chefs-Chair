@@ -22,19 +22,6 @@
   --wine-soft: #f6e8ec;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #131a17;
-    --surface: #1b2420;
-    --ink: #e8efeb;
-    --muted: #94a39b;
-    --line: #2b3832;
-    --wine: #d66c8a;
-    --wine-dark: #e58aa4;
-    --wine-soft: #3a1f29;
-    color-scheme: dark;
-  }
-}
 
 * { box-sizing: border-box; }
 body {
@@ -95,7 +82,6 @@ h1, h2 { font-family: "Bricolage Grotesque", "Figtree", sans-serif; margin: 0; l
 .empty p { color: var(--muted); margin: 8px 0 20px; }
 
 .banner { background: #fdecea; color: #8c1d18; border-radius: 10px; padding: 10px 14px; margin: 0 0 16px; font-size: 0.92rem; }
-@media (prefers-color-scheme: dark) { .banner { background: #3b1b19; color: #ffb4ab; } }
 
 .overlay { position: fixed; inset: 0; background: rgba(15, 22, 19, 0.55); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
 .modal { background: var(--surface); border-radius: 18px; padding: 28px; width: 100%; max-width: 540px; display: grid; gap: 14px; }
@@ -108,3 +94,25 @@ input, textarea {
 }
 textarea { resize: vertical; }
 @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
+
+/* ---- brand + hero ---- */
+/* logo on the left, buttons always beside it (right-aligned, wrapping among themselves) */
+.top { flex-wrap: nowrap; align-items: flex-start; }
+.top h1.brand { margin: 0; font-size: 0; line-height: 0; flex: none; }
+.brand-logo { display: block; height: 68px; width: auto; max-width: 300px; object-fit: contain; }
+.top-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.hero {
+  position: relative;
+  margin-bottom: 32px;
+  height: 240px;
+  border-radius: 16px;
+  overflow: hidden;
+  background-color: #1f4d3f;
+  background-size: cover;
+  background-position: center;
+}
+.hero-actions { position: absolute; left: 16px; bottom: 16px; right: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.hero-edit { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+.hero-edit .btn { padding: 5px 10px; font-size: 0.8rem; background: rgba(255, 255, 255, 0.92); }
+.card-central { border-color: var(--wine); }
+@media (max-width: 560px) { .top { flex-wrap: wrap; } .top-actions { justify-content: flex-start; } .brand-logo { height: 52px; } }

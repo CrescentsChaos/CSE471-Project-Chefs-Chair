@@ -36,4 +36,17 @@ function parseTags(value) {
   return String(value).split(',').map((t) => t.trim()).filter(Boolean);
 }
 
-module.exports = { asyncHandler, httpError, assertRestaurantOwner, deleteImageFile, parseTags };
+// Validate an email address; returns it trimmed and lowercased
+const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
+function assertEmail(value) {
+  const email = String(value || '').trim().toLowerCase();
+  if (!EMAIL_REGEX.test(email)) throw httpError(400, 'A valid email address is required');
+  return email;
+}
+
+// Only the central restaurant (Chef's Table) has seats
+function assertCentral(restaurant) {
+  if (!restaurant.isCentral) throw httpError(400, "Seats can only be booked at Chef's Table");
+}
+
+module.exports = { asyncHandler, httpError, assertRestaurantOwner, deleteImageFile, parseTags, assertEmail, assertCentral };
