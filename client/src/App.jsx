@@ -10,6 +10,7 @@ import OwnerReservationsPage from "./pages/OwnerReservationsPage.jsx";
 import CustomerOrdersPage from "./pages/CustomerOrdersPage.jsx";
 import OwnerOrdersPage from "./pages/OwnerOrdersPage.jsx";
 import ScanPage from "./pages/ScanPage.jsx";
+import WeatherPage from "./weather/WeatherPage.jsx"; // Weather feature
 import NotificationBell from "./components/NotificationBell.jsx";
 import BrandingControls from "./components/BrandingControls.jsx";
 import BrandLogo from "./components/BrandLogo.jsx";
@@ -87,6 +88,7 @@ export default function App() {
   const openMyReservations = () => setActiveView({ type: "my-reservations" });
   const openMyOrders = () => setActiveView({ type: "my-orders" });
   const openScan = () => setActiveView({ type: "scan" });
+  const openWeather = () => central && setActiveView({ type: "weather", restaurant: central }); // Weather feature
 
   // Chef's Table is the only restaurant with seats
   const central = restaurants.find((r) => r.isCentral);
@@ -99,6 +101,7 @@ export default function App() {
     if (v.type === "my-reservations") return "My Reservations";
     if (v.type === "my-orders") return "My Orders";
     if (v.type === "scan") return "Scan QR";
+    if (v.type === "weather") return "Rooftop Weather";
     return v.restaurant.name;
   };
 
@@ -221,6 +224,7 @@ export default function App() {
           {activeView.type === "my-orders" && <CustomerOrdersPage />}
           {activeView.type === "owner-orders" && <OwnerOrdersPage restaurant={activeView.restaurant} />}
           {activeView.type === "scan" && <ScanPage />}
+          {activeView.type === "weather" && <WeatherPage restaurant={activeView.restaurant} onReserve={reserveSeat} />}
           {activeView.type === "owner-reservations" && (
             <OwnerReservationsPage
               restaurant={activeView.restaurant}
@@ -282,6 +286,9 @@ export default function App() {
               </button>
               <button className="btn" onClick={openMyOrders}>
                 My Orders
+              </button>
+              <button className="btn" onClick={openWeather}>
+                🌤️ Weather
               </button>
               <NotificationBell onOpenItem={openNotification} />
             </>
