@@ -31,28 +31,35 @@ function sendBookingEmail({ to, subject, heading, lines, qr }) {
 }
 
 async function onReservationConfirmed(reservation) {
-  const restaurant = await Restaurant.findById(reservation.restaurant).select("name").lean();
-  const name = restaurant ? restaurant.name : "Chef's Table";
+  const restaurant = reservation.restaurant
+    ? await Restaurant.findById(reservation.restaurant).select("name").lean()
+    : null;
+  const name = restaurant ? restaurant.name : (reservation.venueName || "Chef's Chair");
+  const slotTime = reservation.timeSlot || reservation.startTime;
+  const tableNum = reservation.tableNumber || reservation.tableLabel;
+  const area = reservation.seatingArea || reservation.seatingPreference;
   const qr = await issueQr("reservation", reservation._id);
 
   await createNotification(reservation.customerId, {
     type: "reservation-confirmed",
     title: "Seat confirmed",
-    message: `Table ${reservation.tableLabel}, ${reservation.date} at ${reservation.startTime}. Your QR code is in My Reservations.`,
+    message: `Table ${tableNum}, ${reservation.date} at ${slotTime}. Your QR code is in My Reservations.`,
     data: { reservationId: String(reservation._id) },
   });
 
-  sendBookingEmail({
-    to: reservation.customerEmail,
-    subject: `Your seat at ${name} is confirmed`,
-    heading: `Seat confirmed at ${name}`,
-    lines: [
-      `Guest: ${reservation.customerName}`,
-      `Date: ${reservation.date}, ${reservation.startTime} - ${reservation.endTime}`,
-      `Table: ${reservation.tableLabel} (${reservation.seatingPreference}), party of ${reservation.partySize}`,
-    ],
-    qr,
-  });
+  if (reservation.customerEmail) {
+    sendBookingEmail({
+      to: reservation.customerEmail,
+      subject: `Your seat at ${name} is confirmed`,
+      heading: `Seat confirmed at ${name}`,
+      lines: [
+        `Guest: ${reservation.customerName}`,
+        `Date: ${reservation.date}, ${slotTime} - ${reservation.endTime}`,
+        `Table: ${tableNum} (${area}), party of ${reservation.partySize}`,
+      ],
+      qr,
+    });
+  }
   return qr;
 }
 

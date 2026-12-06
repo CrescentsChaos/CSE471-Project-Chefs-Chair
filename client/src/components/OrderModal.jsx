@@ -23,7 +23,7 @@ export default function OrderModal({ restaurantId, restaurantName, cart, onChang
       .then((list) => {
         const usable = list.filter(
           (r) =>
-            ['Pending', 'Confirmed', 'Checked-In'].includes(r.status) &&
+            ['Pending', 'Confirmed', 'CheckedIn', 'Checked-In'].includes(r.status) &&
             new Date(`${r.date}T${r.endTime}:00`).getTime() > Date.now()
         );
         setReservations(usable);
@@ -130,7 +130,8 @@ export default function OrderModal({ restaurantId, restaurantName, cart, onChang
                   <select value={reservationId} onChange={(e) => setReservationId(e.target.value)} className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm" aria-label="Chef's Table booking">
                     {reservations.map((r) => (
                       <option key={r._id} value={r._id}>
-                        {r.date} · {r.startTime}–{r.endTime} · Table {r.tableLabel} ({r.status})
+                        {r.date} · {r.timeSlot || r.startTime}–{r.endTime} · Table{' '}
+                        {r.tableNumber || r.tableLabel} ({r.status})
                       </option>
                     ))}
                   </select>

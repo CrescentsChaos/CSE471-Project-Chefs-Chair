@@ -3,7 +3,6 @@ import { SEATING_AREAS } from '../constants';
 import {
   createReservation,
   fetchAvailability,
-  joinWaitlist,
   loadProfile,
   modifyReservation,
   saveProfile,
@@ -19,85 +18,87 @@ function getTodayLocal() {
   return `${y}-${m}-${d}`;
 }
 
+// Format 24-hour "HH:mm" into readable 12-hour time like "12:00 PM"
+function formatTime12h(hhmm) {
+  if (!hhmm || !hhmm.includes(':')) return hhmm || '';
+  const [hStr, mStr] = hhmm.split(':');
+  const h24 = Number(hStr);
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${String(h12).padStart(2, '0')}:${mStr} ${period}`;
+}
+
 export default function TableReservationModal({
-  restaurant,
   reservation = null, // When provided, modal acts in Modify mode
+  weatherRestaurantId = null, // Optional central restaurant ID for WeatherBanner lookup
   onClose,
   onSuccess,
   onViewMyReservations,
 }) {
   const isModify = Boolean(reservation);
   const today = useMemo(() => getTodayLocal(), []);
+  const profile = useMemo(() => loadProfile(), []);
 
   const [date, setDate] = useState(reservation?.date || today);
   const [partySize, setPartySize] = useState(reservation?.partySize || 2);
-  const [seatingPreference, setSeatingPreference] = useState(
-    reservation?.seatingPreference || 'indoor'
-  );
+  const [seatingArea, setSeatingArea] = useState(reservation?.seatingArea || 'indoor');
 
   const [availability, setAvailability] = useState(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [slotsError, setSlotsError] = useState('');
 
-  const [selectedStartTime, setSelectedStartTime] = useState(reservation?.startTime || '');
-  const [selectedTableId, setSelectedTableId] = useState(reservation?.tableId || '');
+  const [selectedTimeSlot, setSelectedTimeSlot] = useState(reservation?.timeSlot || '');
+  const [selectedTableNumber, setSelectedTableNumber] = useState(reservation?.tableNumber || '');
 
-  const profile = useMemo(() => loadProfile(), []);
-  const [customerName, setCustomerName] = useState(reservation?.customerName || profile.name);
-  const [customerEmail, setCustomerEmail] = useState(reservation?.customerEmail || profile.email);
-  const [customerPhone, setCustomerPhone] = useState(reservation?.customerPhone || profile.phone);
-  const [selectedFullSlot, setSelectedFullSlot] = useState(''); // a fully booked start time the customer wants to queue for
-  const [waitlistEntry, setWaitlistEntry] = useState(null);
+  const [customerName, setCustomerName] = useState(reservation?.customerName || profile.name || '');
+  const [customerEmail, setCustomerEmail] = useState(
+    reservation?.customerEmail || profile.email || ''
+  );
+  const [customerPhone, setCustomerPhone] = useState(
+    reservation?.customerPhone || profile.phone || ''
+  );
   const [specialRequests, setSpecialRequests] = useState(reservation?.specialRequests || '');
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [confirmedBooking, setConfirmedBooking] = useState(null);
 
-  const restaurantId = restaurant?._id || reservation?.restaurant?._id || reservation?.restaurant;
-  const restaurantName = restaurant?.name || reservation?.restaurant?.name || 'Restaurant';
+  const venueName = availability?.venueName || reservation?.venueName || "Chef's Chair";
 
-  // Query live availability whenever date, partySize, or seatingPreference changes
+  // Query live availability across Chef's Chair whenever date, partySize, or seatingArea changes
   useEffect(() => {
-    if (!restaurantId || !date || !partySize) return;
+    if (!date || !partySize) return;
     let cancelled = false;
 
     setLoadingSlots(true);
     setSlotsError('');
-    setSelectedFullSlot('');
 
-    fetchAvailability({
-      restaurantId,
-      date,
-      partySize,
-      seatingPreference,
-    })
+    fetchAvailability({ date, partySize, seatingArea })
       .then((data) => {
         if (cancelled) return;
         setAvailability(data);
 
-        const slots = data.availableSlots || [];
-        const stillValidSlot = slots.find((s) => s.startTime === selectedStartTime);
+        const slots = (data.availableSlots || []).filter(
+          (s) => Array.isArray(s.availableTables) && s.availableTables.length > 0
+        );
+        const stillValidSlot = slots.find((s) => s.timeSlot === selectedTimeSlot);
 
         if (stillValidSlot) {
           const tableStillFree = stillValidSlot.availableTables.some(
-            (t) => String(t._id) === String(selectedTableId)
+            (t) => t.tableNumber === selectedTableNumber
           );
           if (!tableStillFree) {
-            setSelectedTableId(stillValidSlot.availableTables[0]?._id || '');
+            setSelectedTableNumber(stillValidSlot.availableTables[0]?.tableNumber || '');
           }
         } else if (
           isModify &&
           date === reservation.date &&
-          selectedStartTime === reservation.startTime
+          selectedTimeSlot === reservation.timeSlot
         ) {
-          // Keep existing reservation slot selected if user hasn't changed date/time yet
-        } else if (slots.length > 0) {
-          setSelectedStartTime(slots[0].startTime);
-          setSelectedTableId(slots[0].availableTables[0]?._id || '');
+          // Keep existing reservation slot selected if user hasn't switched away
         } else {
-          setSelectedStartTime('');
-          setSelectedTableId('');
+          setSelectedTimeSlot('');
+          setSelectedTableNumber('');
         }
       })
       .catch((err) => {
@@ -112,35 +113,25 @@ export default function TableReservationModal({
     return () => {
       cancelled = true;
     };
-    // Intentionally exclude selectedStartTime/selectedTableId to avoid re-fetching on pill click
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restaurantId, date, partySize, seatingPreference]);
+  }, [date, partySize, seatingArea]);
 
-  const availableSlots = availability?.availableSlots || [];
-  const fullSlots = isModify ? [] : availability?.fullSlots || [];
-  const activeSlot = availableSlots.find((s) => s.startTime === selectedStartTime);
+  const availableSlots = (availability?.availableSlots || []).filter(
+    (s) => Array.isArray(s.availableTables) && s.availableTables.length > 0
+  );
+  const activeSlot = availableSlots.find((s) => s.timeSlot === selectedTimeSlot);
   const matchingTables = activeSlot?.availableTables || [];
 
-  // Weather feature: which seating area is the customer about to sit in?
-  const chosenTable = matchingTables.find((t) => String(t._id) === String(selectedTableId));
-  const weatherArea = chosenTable?.seatingArea || seatingPreference;
+  const chosenTable = matchingTables.find((t) => t.tableNumber === selectedTableNumber);
+  const weatherArea = chosenTable?.seatingArea || seatingArea;
 
   const isKeepingCurrentSlotInModify =
-    isModify &&
-    date === reservation.date &&
-    selectedStartTime === reservation.startTime;
+    isModify && date === reservation.date && selectedTimeSlot === reservation.timeSlot;
 
-  const handleSelectFullSlot = (slot) => {
-    setSelectedFullSlot(slot.startTime);
-    setSelectedStartTime('');
-    setSelectedTableId('');
-    setSubmitError('');
-  };
-
-  const handleSelectSlot = (slot) => {
-    setSelectedFullSlot('');
-    setSelectedStartTime(slot.startTime);
-    setSelectedTableId(slot.availableTables[0]?._id || '');
+  const handleSelectSlot = (timeSlotValue) => {
+    setSelectedTimeSlot(timeSlotValue);
+    const chosenSlot = availableSlots.find((s) => s.timeSlot === timeSlotValue);
+    setSelectedTableNumber(chosenSlot?.availableTables[0]?.tableNumber || '');
     setSubmitError('');
   };
 
@@ -148,44 +139,40 @@ export default function TableReservationModal({
     e.preventDefault();
     setSubmitError('');
 
-    if (!selectedStartTime && !selectedFullSlot) {
-      setSubmitError('Please select a time slot.');
+    if (!selectedTimeSlot) {
+      setSubmitError('Please select an available time slot.');
       return;
     }
     if (!customerName.trim()) {
       setSubmitError('Please enter guest name.');
       return;
     }
-    if (!/^\S+@\S+\.\S+$/.test(customerEmail.trim())) {
-      setSubmitError('Please enter a valid email address.');
-      return;
-    }
 
     const payload = {
       date,
-      startTime: selectedFullSlot || selectedStartTime,
+      timeSlot: selectedTimeSlot,
       partySize: Number(partySize),
-      seatingPreference,
+      seatingArea,
       customerName: customerName.trim(),
       customerEmail: customerEmail.trim(),
       customerPhone: customerPhone.trim(),
       specialRequests: specialRequests.trim(),
     };
 
-    if (selectedTableId && !selectedFullSlot) {
-      payload.tableId = selectedTableId;
+    if (selectedTableNumber) {
+      payload.tableNumber = selectedTableNumber;
     }
 
     setSubmitting(true);
     try {
-      saveProfile({ name: payload.customerName, email: payload.customerEmail, phone: payload.customerPhone });
-      if (selectedFullSlot) {
-        setWaitlistEntry(await joinWaitlist({ restaurantId, ...payload }));
-        return;
-      }
+      saveProfile({
+        name: payload.customerName,
+        email: payload.customerEmail,
+        phone: payload.customerPhone,
+      });
       const saved = isModify
         ? await modifyReservation(reservation._id, payload)
-        : await createReservation({ restaurantId, ...payload });
+        : await createReservation(payload);
       setConfirmedBooking(saved);
       if (onSuccess) onSuccess(saved);
     } catch (err) {
@@ -206,12 +193,12 @@ export default function TableReservationModal({
         <div className="flex items-start justify-between gap-4 border-b border-stone-200 pb-4">
           <div>
             <h2 className="font-display text-2xl text-stone-900">
-              {isModify ? 'Modify Reservation' : `Reserve a Seat · ${restaurantName}`}
+              {isModify ? `Modify Reservation · ${venueName}` : `Reserve a Table · ${venueName}`}
             </h2>
             <p className="mt-0.5 text-sm text-stone-500">
               {availability?.openingHours
-                ? `Open ${availability.openingHours.open} – ${availability.openingHours.close} (${availability.slotDurationMinutes}-min dining slots)`
-                : 'Choose your date, party size, seating preference, and time slot.'}
+                ? `Open ${availability.openingHours.openTime} – ${availability.openingHours.closeTime} (${availability.openingHours.reservationDurationMinutes}-min dining window)`
+                : "Book a shared dining table in Chef's Chair food hall."}
             </p>
           </div>
           <button
@@ -224,51 +211,14 @@ export default function TableReservationModal({
           </button>
         </div>
 
-        {waitlistEntry ? (
-          <div className="mt-6 space-y-4">
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-950">
-              <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">Waitlist</p>
-              <h3 className="mt-1 font-display text-xl">
-                {waitlistEntry.position === 1 ? "You're first in line" : `Queue position #${waitlistEntry.position}`}
-              </h3>
-              <p className="mt-2 text-sm">
-                {waitlistEntry.date} at {waitlistEntry.startTime} · {waitlistEntry.partySize}{' '}
-                {waitlistEntry.partySize === 1 ? 'guest' : 'guests'}.{' '}
-                {waitlistEntry.status === 'Offered'
-                  ? `A table is held for you. Confirm it in My Reservations within ${waitlistEntry.offerMinutes} minutes.`
-                  : `We'll notify you if a table opens. You then have ${waitlistEntry.offerMinutes} minutes to confirm.`}
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-end gap-2">
-              {onViewMyReservations && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onViewMyReservations();
-                  }}
-                  className="rounded-md border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100"
-                >
-                  Go to My Reservations
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-md bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-dark"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        ) : confirmedBooking ? (
+        {confirmedBooking ? (
           <div className="mt-6 space-y-4">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950">
               <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
                 {isModify ? 'Reservation Updated' : 'Reservation Requested'}
               </p>
               <h3 className="mt-1 font-display text-xl">
-                {restaurantName} — Table {confirmedBooking.tableLabel}
+                {confirmedBooking.venueName || venueName} — Table {confirmedBooking.tableNumber}
               </h3>
               <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                 <div>
@@ -278,7 +228,7 @@ export default function TableReservationModal({
                 <div>
                   <dt className="text-emerald-700">Time</dt>
                   <dd className="font-semibold">
-                    {confirmedBooking.startTime} – {confirmedBooking.endTime}
+                    {confirmedBooking.timeSlot} – {confirmedBooking.endTime}
                   </dd>
                 </div>
                 <div>
@@ -315,7 +265,7 @@ export default function TableReservationModal({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 space-y-6">
-            {/* Step 1: Date, Party Size & Seating Preference */}
+            {/* Step 1: Date, Party Size & Seating Area */}
             <section className="space-y-3">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
                 1. Party Details & Seating
@@ -354,12 +304,12 @@ export default function TableReservationModal({
                 </div>
                 <div>
                   <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="res-area">
-                    Seating Preference
+                    Seating Area
                   </label>
                   <select
                     id="res-area"
-                    value={seatingPreference}
-                    onChange={(e) => setSeatingPreference(e.target.value)}
+                    value={seatingArea}
+                    onChange={(e) => setSeatingArea(e.target.value)}
                     className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-pine focus:outline-none focus:ring-1 focus:ring-pine"
                   >
                     {SEATING_AREAS.map((area) => (
@@ -392,79 +342,66 @@ export default function TableReservationModal({
                 <p className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
                   Current booking: <strong>{reservation.date}</strong> at{' '}
                   <strong>
-                    {reservation.startTime} – {reservation.endTime}
+                    {reservation.timeSlot} – {reservation.endTime}
                   </strong>{' '}
-                  (Table {reservation.tableLabel}). You can keep this time or pick a new slot below.
+                  (Table {reservation.tableNumber}). You can keep this time or pick a new slot below.
                 </p>
               )}
 
-              {!loadingSlots && !slotsError && availableSlots.length === 0 && fullSlots.length === 0 ? (
+              {!loadingSlots && !slotsError && availableSlots.length === 0 && !isKeepingCurrentSlotInModify ? (
                 <div className="rounded-lg border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-600">
-                  No tables match a party of {partySize} in{' '}
-                  {seatingPreference === 'any' ? 'any seating area' : seatingPreference} on {date}.
-                  Try a different seating preference, party size, or date (or ensure the owner has
-                  configured tables for this restaurant).
+                  No tables at {venueName} match a party of {partySize} in{' '}
+                  {seatingArea === 'any' ? 'any seating area' : seatingArea} on {date}. Try another
+                  seating area, party size, or date (or configure tables in Owner Mode).
                 </div>
               ) : (
                 <>
-                  <div className="flex flex-wrap gap-2">
-                    {availableSlots.map((slot) => {
-                      const active = selectedStartTime === slot.startTime;
-                      return (
-                        <button
-                          key={slot.startTime}
-                          type="button"
-                          onClick={() => handleSelectSlot(slot)}
-                          className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition ${
-                            active
-                              ? 'border-pine bg-pine text-white shadow-sm'
-                              : 'border-stone-300 bg-white text-stone-700 hover:border-pine hover:bg-pine-soft'
-                          }`}
-                        >
-                          {slot.startTime}
-                        </button>
-                      );
-                    })}
+                  <div>
+                    <label
+                      className="mb-1 block text-sm font-medium text-stone-700"
+                      htmlFor="res-time-slot"
+                    >
+                      Time Slot
+                    </label>
+                    <select
+                      id="res-time-slot"
+                      value={selectedTimeSlot}
+                      onChange={(e) => handleSelectSlot(e.target.value)}
+                      disabled={loadingSlots || (availableSlots.length === 0 && !isKeepingCurrentSlotInModify)}
+                      required
+                      className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-pine focus:outline-none focus:ring-1 focus:ring-pine disabled:bg-stone-100 disabled:text-stone-500"
+                    >
+                      <option value="">Select a time slot</option>
+                      {isKeepingCurrentSlotInModify && !activeSlot && (
+                        <option value={reservation.timeSlot}>
+                          {formatTime12h(reservation.timeSlot)} – {formatTime12h(reservation.endTime)}{' '}
+                          (Current slot · Table {reservation.tableNumber})
+                        </option>
+                      )}
+                      {availableSlots.map((slot) => (
+                        <option key={slot.timeSlot} value={slot.timeSlot}>
+                          {formatTime12h(slot.timeSlot)} – {formatTime12h(slot.endTime)} (
+                          {slot.availableTables.length}{' '}
+                          {slot.availableTables.length === 1 ? 'table' : 'tables'} available)
+                        </option>
+                      ))}
+                    </select>
                   </div>
-
-                  {fullSlots.length > 0 && (
-                    <div className="space-y-2 pt-1">
-                      <p className="text-xs font-medium text-stone-600">Fully booked. Join the waitlist:</p>
-                      <div className="flex flex-wrap gap-2">
-                        {fullSlots.map((slot) => {
-                          const active = selectedFullSlot === slot.startTime;
-                          return (
-                            <button
-                              key={slot.startTime}
-                              type="button"
-                              onClick={() => handleSelectFullSlot(slot)}
-                              className={`rounded-full border border-dashed px-3.5 py-1.5 text-sm font-medium transition ${
-                                active
-                                  ? 'border-amber-600 bg-amber-100 text-amber-900'
-                                  : 'border-stone-300 bg-white text-stone-500 hover:border-amber-500'
-                              }`}
-                            >
-                              {slot.startTime} · Full
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
 
                   {activeSlot && (
                     <div className="space-y-2 pt-1">
                       <p className="text-xs font-medium text-stone-600">
-                        Matching tables for {activeSlot.startTime} – {activeSlot.endTime}:
+                        Available tables for {formatTime12h(activeSlot.timeSlot)} –{' '}
+                        {formatTime12h(activeSlot.endTime)}:
                       </p>
                       <div className="grid gap-2 sm:grid-cols-3">
                         {matchingTables.map((t) => {
-                          const chosen = String(selectedTableId) === String(t._id);
+                          const chosen = selectedTableNumber === t.tableNumber;
                           return (
                             <button
-                              key={t._id}
+                              key={t._id || t.tableNumber}
                               type="button"
-                              onClick={() => setSelectedTableId(t._id)}
+                              onClick={() => setSelectedTableNumber(t.tableNumber)}
                               className={`flex flex-col items-start rounded-lg border p-2.5 text-left transition ${
                                 chosen
                                   ? 'border-pine bg-pine-soft ring-1 ring-pine'
@@ -472,7 +409,7 @@ export default function TableReservationModal({
                               }`}
                             >
                               <span className="text-sm font-semibold text-stone-900">
-                                Table {t.label}
+                                Table {t.tableNumber}
                               </span>
                               <span className="text-xs capitalize text-stone-600">
                                 {t.seatingArea} · Up to {t.capacity} seats
@@ -487,13 +424,15 @@ export default function TableReservationModal({
               )}
 
               {/* Weather feature: forecast + rain warning for outdoor / rooftop seats */}
-              <WeatherBanner
-                restaurantId={restaurantId}
-                date={date}
-                time={selectedFullSlot || selectedStartTime}
-                seatingArea={weatherArea}
-                onChooseIndoor={() => setSeatingPreference('indoor')}
-              />
+              {weatherRestaurantId && (
+                <WeatherBanner
+                  restaurantId={weatherRestaurantId}
+                  date={date}
+                  time={selectedTimeSlot}
+                  seatingArea={weatherArea}
+                  onChooseIndoor={() => setSeatingArea('indoor')}
+                />
+              )}
             </section>
 
             {/* Step 3: Guest Details */}
@@ -501,7 +440,7 @@ export default function TableReservationModal({
               <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
                 3. Guest Details
               </h3>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="res-name">
                     Guest Name
@@ -513,6 +452,19 @@ export default function TableReservationModal({
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="Full name"
                     required
+                    className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-pine focus:outline-none focus:ring-1 focus:ring-pine"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="res-email">
+                    Email (optional)
+                  </label>
+                  <input
+                    id="res-email"
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    placeholder="you@example.com"
                     className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-pine focus:outline-none focus:ring-1 focus:ring-pine"
                   />
                 </div>
@@ -529,20 +481,6 @@ export default function TableReservationModal({
                     className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-pine focus:outline-none focus:ring-1 focus:ring-pine"
                   />
                 </div>
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="res-email">
-                  Email
-                </label>
-                <input
-                  id="res-email"
-                  type="email"
-                  value={customerEmail}
-                  onChange={(e) => setCustomerEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  required
-                  className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-pine focus:outline-none focus:ring-1 focus:ring-pine"
-                />
               </div>
               <div>
                 <label className="mb-1 block text-sm font-medium text-stone-700" htmlFor="res-requests">
@@ -576,15 +514,13 @@ export default function TableReservationModal({
               </button>
               <button
                 type="submit"
-                disabled={submitting || (!selectedStartTime && !selectedFullSlot)}
+                disabled={submitting || !selectedTimeSlot}
                 className="rounded-md bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-dark disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting
                   ? 'Saving…'
                   : isModify
                   ? 'Save Changes'
-                  : selectedFullSlot
-                  ? 'Join Waitlist'
                   : 'Confirm Reservation'}
               </button>
             </div>

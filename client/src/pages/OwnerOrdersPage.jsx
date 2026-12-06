@@ -82,7 +82,7 @@ export default function OwnerOrdersPage({ restaurant }) {
                 <p className="text-xs text-stone-600">
                   Total {CURRENCY}{o.total} ·{' '}
                   {o.fulfillment === 'delivery'
-                    ? `Deliver to Chef's Table${o.reservation ? `, table ${o.reservation.tableLabel} (${o.reservation.date}, ${o.reservation.startTime})` : ''}`
+                    ? `Deliver to Chef's Chair${o.reservation ? `, table ${o.reservation.tableNumber || o.reservation.tableLabel} (${o.reservation.date}, ${o.reservation.timeSlot || o.reservation.startTime})` : ''}`
                     : 'Customer picks up'}
                 </p>
                 {o.notes && <p className="text-xs text-stone-600"><strong>Notes:</strong> {o.notes}</p>}

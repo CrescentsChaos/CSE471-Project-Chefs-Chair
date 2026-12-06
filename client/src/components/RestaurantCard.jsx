@@ -7,8 +7,6 @@ export default function RestaurantCard({
   onDelete,
   onViewMenu,
   onManageMenu,
-  onReserveTable,
-  onManageReservations,
   onManageOrders,
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -18,7 +16,7 @@ export default function RestaurantCard({
   const showOwnerActions = mode === "all" || mode === "owner";
 
   return (
-    <article className={`card ${r.isCentral ? 'card-central' : ''}`}>
+    <article className={`card ${r.isCentral ? "card-central" : ""}`}>
       <div className="card-head">
         {r.logo && !logoFailed ? (
           <img className="logo" src={r.logo} alt={`${r.name} logo`} onError={() => setLogoFailed(true)} />
@@ -69,27 +67,18 @@ export default function RestaurantCard({
           </>
         ) : (
           <>
-            {showCustomerActions &&
-              (r.isCentral ? (
-                <button className="btn primary" onClick={() => onReserveTable && onReserveTable(r)}>
-                  Reserve a Seat
-                </button>
-              ) : (
-                <button
-                  className="btn"
-                  style={{ background: "#1f4d3f", color: "#fff" }}
-                  onClick={() => onViewMenu && onViewMenu(r)}
-                >
-                  View Menu &amp; Order
-                </button>
-              ))}
+            {showCustomerActions && !r.isCentral && (
+              <button
+                className="btn"
+                style={{ background: "#1f4d3f", color: "#fff" }}
+                onClick={() => onViewMenu && onViewMenu(r)}
+              >
+                View Menu &amp; Order
+              </button>
+            )}
             {showOwnerActions && (
               <>
-                {r.isCentral ? (
-                  <button className="btn" onClick={() => onManageReservations && onManageReservations(r)}>
-                    Seats, Tables &amp; Waitlist
-                  </button>
-                ) : (
+                {!r.isCentral && (
                   <>
                     <button className="btn" onClick={() => onManageMenu && onManageMenu(r)}>
                       Manage Menu

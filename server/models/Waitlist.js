@@ -1,5 +1,5 @@
 const mongoose = require("mongoose");
-const { SEATING_AREAS } = require("./Restaurant");
+const { SEATING_AREAS } = require("./VenueConfig");
 
 // Waiting  -> in the queue
 // Offered  -> a table is held for the customer until offerExpiresAt

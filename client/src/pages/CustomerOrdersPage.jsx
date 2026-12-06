@@ -73,7 +73,7 @@ export default function CustomerOrdersPage() {
               </ul>
               <p className="text-xs text-stone-600">
                 {o.fulfillment === 'delivery'
-                  ? `Delivery to Chef's Table${o.reservation ? `, table ${o.reservation.tableLabel} (${o.reservation.date}, ${o.reservation.startTime})` : ''}`
+                  ? `Delivery to Chef's Chair${o.reservation ? `, table ${o.reservation.tableNumber || o.reservation.tableLabel} (${o.reservation.date}, ${o.reservation.timeSlot || o.reservation.startTime})` : ''}`
                   : 'Pickup at the restaurant'}
               </p>
               {o.status === 'Confirmed' && o.qr && <QrCard qr={o.qr} title="Handover code" />}

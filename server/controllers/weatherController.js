@@ -72,19 +72,18 @@ exports.getOwnerWeather = asyncHandler(async (req, res) => {
   const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
   const reservations = await Reservation.find({
-    restaurant: restaurant._id,
     date: { $gte: today },
     status: { $in: ACTIVE_RESERVATION_STATUSES },
-  }).sort({ date: 1, startTime: 1 });
+  }).sort({ date: 1, timeSlot: 1 });
 
   const outdoor = [];
   let source = "database";
   let city = "";
   for (const r of reservations) {
-    const table = restaurant.tables.id(r.tableId);
-    const area = table ? table.seatingArea : r.seatingPreference;
+    const area = r.seatingArea || r.seatingPreference;
     if (!OUTDOOR_AREAS.includes(area)) continue;
-    const found = await getForecastFor(restaurant, r.date, r.startTime);
+    const slotTime = r.timeSlot || r.startTime;
+    const found = await getForecastFor(restaurant, r.date, slotTime);
     const forecast = found.forecast;
     source = found.source;
     city = found.city;
@@ -92,10 +91,10 @@ exports.getOwnerWeather = asyncHandler(async (req, res) => {
       _id: r._id,
       customerName: r.customerName,
       date: r.date,
-      startTime: r.startTime,
+      startTime: slotTime,
       partySize: r.partySize,
       status: r.status,
-      tableLabel: r.tableLabel,
+      tableLabel: r.tableNumber || r.tableLabel,
       seatingArea: area,
       forecast, // null when the date is more than 5 days away
     });

@@ -80,7 +80,7 @@ exports.createOrder = asyncHandler(async (req, res) => {
 exports.getMyOrders = asyncHandler(async (req, res) => {
   const orders = await Order.find({ customerId: String(req.user.id) })
     .populate("restaurant", "name")
-    .populate("reservation", "date startTime endTime tableLabel")
+    .populate("reservation", "date timeSlot startTime endTime tableNumber tableLabel")
     .sort({ createdAt: -1 })
     .lean();
   await attachQr("order", orders); // adds `qr` to Confirmed orders
@@ -107,7 +107,7 @@ exports.getRestaurantOrders = asyncHandler(async (req, res) => {
     filter.status = req.query.status;
   }
   const orders = await Order.find(filter)
-    .populate("reservation", "date startTime endTime tableLabel")
+    .populate("reservation", "date timeSlot startTime endTime tableNumber tableLabel")
     .sort({ createdAt: -1 })
     .lean();
   res.json(orders);
