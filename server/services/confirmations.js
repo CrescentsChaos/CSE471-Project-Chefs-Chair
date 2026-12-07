@@ -71,9 +71,15 @@ async function onOrderConfirmed(order) {
   let where = "Pick up at the restaurant";
   if (order.fulfillment === "delivery") {
     const reservation = order.reservation ? await Reservation.findById(order.reservation).lean() : null;
-    where = reservation
-      ? `Delivery to Chef's Table, table ${reservation.tableLabel} (${reservation.date}, ${reservation.startTime})`
-      : "Delivery to your seat at Chef's Table";
+    if (order.deliveryType === "scheduled") {
+      where = `Scheduled delivery on ${order.scheduledDate} (${order.scheduledTimeSlot}) to ${order.deliveryAddress || "Chef's Chair"}`;
+    } else if (reservation) {
+      where = `Delivery to Chef's Chair, table ${reservation.tableNumber || reservation.tableLabel} (${reservation.date}, ${reservation.timeSlot || reservation.startTime})`;
+    } else if (order.deliveryAddress) {
+      where = `ASAP delivery to ${order.deliveryAddress}`;
+    } else {
+      where = "Delivery to your seat at Chef's Chair";
+    }
   }
 
   await createNotification(order.customerId, {
@@ -97,6 +103,31 @@ async function onOrderConfirmed(order) {
   return qr;
 }
 
+async function onRecurringSeriesStatusUpdated({ plan, restaurant, orders, status }) {
+  const name = restaurant ? restaurant.name : "the restaurant";
+  const count = orders.length;
+  const freqLabel = String(plan.frequency || "").replace("_", " ");
+  const verb = status === "Confirmed" ? "confirmed" : "declined";
+  const message = `${count} recurring deliveries for ${name} (${plan.timeSlot}, ${freqLabel}) were ${verb}.`;
+
+  await createNotification(plan.customerId, {
+    type: status === "Confirmed" ? "order-confirmed" : "order-declined",
+    title: status === "Confirmed" ? "Recurring deliveries confirmed" : "Recurring deliveries declined",
+    message,
+    data: { recurringPlanId: String(plan._id) },
+  });
+
+  const dateLines = orders.slice(0, 10).map((o) => `• ${o.scheduledDate} (${o.scheduledTimeSlot})`);
+  if (orders.length > 10) dateLines.push(`...and ${orders.length - 10} more`);
+
+  sendEmail({
+    to: plan.customerEmail,
+    subject: `${count} recurring deliveries at ${name} ${verb}`,
+    text: `${message}\n\nDates:\n${dateLines.join("\n")}\n\nAddress: ${plan.deliveryAddress || "Chef's Chair"}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:480px"><h2>Recurring deliveries ${esc(verb)}</h2><p>${esc(message)}</p><p><strong>Address:</strong> ${esc(plan.deliveryAddress || "Chef's Chair")}</p><ul>${dateLines.map((d) => `<li>${esc(d.replace(/^• /, ""))}</li>`).join("")}</ul></div>`,
+  });
+}
+
 // Add `qr` ({ reference, image, used }) to Confirmed bookings in a list (used by the "my ..." endpoints).
 // This only READS codes. They are created once, at the moment the booking is confirmed.
 async function attachQr(kind, docs) {
@@ -114,4 +145,4 @@ async function attachQr(kind, docs) {
   }
 }
 
-module.exports = { onReservationConfirmed, onOrderConfirmed, attachQr };
+module.exports = { onReservationConfirmed, onOrderConfirmed, onRecurringSeriesStatusUpdated, attachQr };

@@ -138,14 +138,31 @@ export const markNotificationRead = (id) => request(`/notifications/${id}/read`,
 export const markAllNotificationsRead = () => request('/notifications/read-all', { method: 'PATCH' });
 
 // Orders (customer)
+export const fetchDeliverySlots = (restaurantId, date) =>
+  request(`/orders/delivery-slots?restaurantId=${encodeURIComponent(restaurantId)}&date=${encodeURIComponent(date)}`);
 export const createOrder = (payload) => request('/orders', { method: 'POST', body: payload });
+export const createRecurringOrder = (payload) => request('/orders/recurring', { method: 'POST', body: payload });
 export const fetchMyOrders = () => request('/orders/my');
+export const fetchMyRecurringPlans = () => request('/orders/recurring/my');
+export const rescheduleOrder = (id, payload) => request(`/orders/${id}/reschedule`, { method: 'PATCH', body: payload });
 export const cancelOrder = (id) => request(`/orders/${id}/cancel`, { method: 'PATCH' });
+export const cancelRecurringPlan = (planId) => request(`/orders/recurring/${planId}/cancel`, { method: 'PATCH' });
 // Orders (owner)
 export const fetchRestaurantOrders = (restaurantId, status) =>
   request(`/orders/restaurant/${restaurantId}${status && status !== 'All' ? `?status=${status}` : ''}`, { as: 'owner' });
+export const fetchRestaurantScheduleQueue = (restaurantId, date) =>
+  request(`/orders/restaurant/${restaurantId}/schedule-queue${date ? `?date=${encodeURIComponent(date)}` : ''}`, { as: 'owner' });
+export const updateRestaurantDeliverySettings = (restaurantId, payload) =>
+  request(`/orders/restaurant/${restaurantId}/delivery-settings`, { method: 'PUT', body: payload, as: 'owner' });
 export const updateOrderStatus = (id, status) =>
   request(`/orders/${id}/status`, { method: 'PATCH', body: { status }, as: 'owner' });
+export const updateRecurringPlanStatus = (planId, status) =>
+  request(`/orders/recurring/${planId}/status`, { method: 'PATCH', body: { status }, as: 'owner' });
+
+// Google Calendar OAuth (customer)
+export const fetchCalendarStatus = () => request('/calendar/status');
+export const fetchCalendarAuthUrl = (email = '') =>
+  request(`/calendar/auth-url${email ? `?email=${encodeURIComponent(email)}` : ''}`);
 
 // Staff: verify a scanned QR code (checks in a reservation / confirms an order handover)
 export const verifyQr = (code) => request('/qr/verify', { method: 'POST', body: { code }, as: 'owner' });

@@ -17,6 +17,14 @@ const restaurantSchema = new mongoose.Schema(
       match: [/^$|^\S+@\S+\.\S+$/, "Enter a valid email address"],
     },
     website: { type: String, trim: true, default: "" },
+    deliveryHours: {
+      openTime: { type: String, default: "10:00", match: [/^([01]\d|2[0-3]):[0-5]\d$/, "Delivery openTime must be HH:mm"] },
+      closeTime: { type: String, default: "22:00", match: [/^([01]\d|2[0-3]):[0-5]\d$/, "Delivery closeTime must be HH:mm"] },
+    },
+    prepTimeMinutes: { type: Number, default: 30, min: 0 },
+    slotDurationMinutes: { type: Number, default: 30, min: 15 },
+    maxOrdersPerSlot: { type: Number, default: 5, min: 1 },
+    cutoffMinutesBeforeSlot: { type: Number, default: 60, min: 0 },
   },
   { timestamps: true }
 );
