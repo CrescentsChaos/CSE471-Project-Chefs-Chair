@@ -37,7 +37,7 @@ exports.verify = asyncHandler(async (req, res) => {
   );
   if (!consumed) throw httpError(409, `${qr.reference} was already used`);
 
-  const nextStatus = qr.kind === "reservation" ? "Checked-In" : "Completed";
+  const nextStatus = qr.kind === "reservation" ? "CheckedIn" : "Completed";
   const updated = await Model.findOneAndUpdate({ _id: booking._id, status: "Confirmed" }, { status: nextStatus }, { new: true });
   if (!updated) {
     await QrCode.updateOne({ _id: qr._id }, { used: false, usedAt: null, usedBy: "" }); // status changed meanwhile: give the code back
@@ -47,7 +47,7 @@ exports.verify = asyncHandler(async (req, res) => {
   await createNotification(booking.customerId, {
     type: qr.kind === "reservation" ? "checked-in" : "order-handed-over",
     title: qr.kind === "reservation" ? "You're checked in" : "Order handed over",
-    message: qr.kind === "reservation" ? "Welcome to Chef's Table." : "Your order was handed over.",
+    message: qr.kind === "reservation" ? "Welcome to Chef's Chair." : "Your order was handed over.",
     data: { [qr.kind === "reservation" ? "reservationId" : "orderId"]: String(booking._id) },
   }).catch((err) => console.error("Notification failed:", err.message));
 
@@ -57,17 +57,17 @@ exports.verify = asyncHandler(async (req, res) => {
     summary = {
       guest: updated.customerName,
       date: updated.date,
-      time: `${updated.startTime} - ${updated.endTime}`,
-      table: updated.tableLabel,
+      time: `${updated.timeSlot || updated.startTime} - ${updated.endTime}`,
+      table: updated.tableNumber || updated.tableLabel,
       partySize: updated.partySize,
     };
   } else {
-    await updated.populate([{ path: "restaurant", select: "name" }, { path: "reservation", select: "tableLabel" }]);
+    await updated.populate([{ path: "restaurant", select: "name" }, { path: "reservation", select: "tableNumber tableLabel" }]);
     summary = {
       guest: updated.customerName,
       restaurant: updated.restaurant ? updated.restaurant.name : "",
       fulfillment: updated.fulfillment,
-      table: updated.reservation ? updated.reservation.tableLabel : "",
+      table: updated.reservation ? (updated.reservation.tableNumber || updated.reservation.tableLabel) : "",
       items: updated.items.map((i) => `${i.quantity} x ${i.name}`),
       total: updated.total,
     };

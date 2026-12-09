@@ -1,5 +1,5 @@
 // Slot / table helpers shared by the reservation controller and the waitlist service.
-const { SEATING_AREAS } = require("../models/Restaurant");
+const { SEATING_AREAS } = require("../models/VenueConfig");
 const Reservation = require("../models/Reservation");
 const { ACTIVE_RESERVATION_STATUSES } = require("../models/Reservation");
 const Waitlist = require("../models/Waitlist");

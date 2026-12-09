@@ -1,26 +1,26 @@
 const mongoose = require("mongoose");
-const { SEATING_AREAS } = require("./Restaurant");
+const { SEATING_AREAS, TIME_REGEX } = require("./VenueConfig");
 
 const RESERVATION_STATUSES = [
   "Pending",
   "Confirmed",
   "Declined",
   "Cancelled",
-  "Checked-In",
+  "CheckedIn",
   "Completed",
+  "NoShow",
 ];
 
-const ACTIVE_RESERVATION_STATUSES = ["Pending", "Confirmed", "Checked-In"];
+const ACTIVE_RESERVATION_STATUSES = ["Pending", "Confirmed", "CheckedIn"];
 const MODIFIABLE_STATUSES = ["Pending", "Confirmed"];
-const OWNER_ALLOWED_STATUSES = ["Confirmed", "Declined", "Checked-In", "Completed"];
+const OWNER_ALLOWED_STATUSES = ["Confirmed", "Declined", "CheckedIn", "Completed", "NoShow"];
 
 const reservationSchema = new mongoose.Schema(
   {
-    restaurant: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Restaurant",
-      required: true,
-      index: true,
+    venueName: {
+      type: String,
+      default: "Chef's Chair",
+      trim: true,
     },
     customerId: {
       type: String,
@@ -32,15 +32,15 @@ const reservationSchema = new mongoose.Schema(
       required: [true, "Customer name is required"],
       trim: true,
     },
-    customerPhone: {
-      type: String,
-      trim: true,
-      default: "",
-    },
     customerEmail: {
       type: String,
       trim: true,
       lowercase: true,
+      default: "",
+    },
+    customerPhone: {
+      type: String,
+      trim: true,
       default: "",
     },
     date: {
@@ -49,34 +49,33 @@ const reservationSchema = new mongoose.Schema(
       index: true,
       match: [/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format"],
     },
-    startTime: {
+    timeSlot: {
       type: String,
-      required: [true, "Start time is required"],
-      match: [/^([01]\d|2[0-3]):[0-5]\d$/, "Start time must be in HH:mm format"],
+      required: [true, "Time slot is required"],
+      match: [TIME_REGEX, "Time slot must be in HH:mm format"],
     },
     endTime: {
       type: String,
       required: [true, "End time is required"],
-      match: [/^([01]\d|2[0-3]):[0-5]\d$/, "End time must be in HH:mm format"],
+      match: [TIME_REGEX, "End time must be in HH:mm format"],
     },
     partySize: {
       type: Number,
       required: [true, "Party size is required"],
       min: [1, "Party size must be at least 1"],
     },
-    seatingPreference: {
+    seatingArea: {
       type: String,
       enum: SEATING_AREAS,
-      required: [true, "Seating preference is required"],
+      required: [true, "Seating area is required"],
+    },
+    tableNumber: {
+      type: String,
+      required: [true, "Table number is required"],
+      trim: true,
     },
     tableId: {
       type: mongoose.Schema.Types.ObjectId,
-      required: true,
-    },
-    tableLabel: {
-      type: String,
-      required: true,
-      trim: true,
     },
     specialRequests: {
       type: String,
@@ -93,7 +92,8 @@ const reservationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-reservationSchema.index({ restaurant: 1, date: 1, status: 1 });
+reservationSchema.index({ date: 1, tableNumber: 1, status: 1 });
+reservationSchema.index({ date: 1, timeSlot: 1, status: 1 });
 
 module.exports = mongoose.model("Reservation", reservationSchema);
 module.exports.RESERVATION_STATUSES = RESERVATION_STATUSES;

@@ -5,6 +5,7 @@ const path = require("path");
 const mongoose = require("mongoose");
 const { ensureCentralRestaurant } = require("./utils/bootstrap");
 const { startWaitlistSweeper } = require("./services/waitlist");
+const reservationController = require("./controllers/reservationController");
 
 const app = express();
 app.use(cors());
@@ -14,10 +15,12 @@ app.use(express.json());
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 app.use("/api/restaurants", require("./routes/restaurants"));
+app.get("/api/venue", reservationController.getVenueConfig);
 app.use("/api/reservations", require("./routes/reservationRoutes"));
 app.use("/api/waitlist", require("./routes/waitlistRoutes"));
 app.use("/api/notifications", require("./routes/notificationRoutes"));
 app.use("/api/orders", require("./routes/orderRoutes"));
+app.use("/api/calendar", require("./routes/calendarRoutes"));
 app.use("/api/qr", require("./routes/qrRoutes"));
 app.use("/api/branding", require("./routes/brandingRoutes"));
 app.use("/api/weather", require("./routes/weatherRoutes")); // Weather Forecast feature
