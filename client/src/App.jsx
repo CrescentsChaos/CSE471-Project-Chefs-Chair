@@ -12,9 +12,6 @@ import OwnerOrdersPage from "./pages/OwnerOrdersPage.jsx";
 import ScanPage from "./pages/ScanPage.jsx";
 import WeatherPage from "./weather/WeatherPage.jsx"; // Weather feature
 import NotificationBell from "./components/NotificationBell.jsx";
-import BrandingControls from "./components/BrandingControls.jsx";
-import BrandLogo from "./components/BrandLogo.jsx";
-import { fetchBranding } from "./api/reservationApi";
 import { BRAND } from "./constants";
 
 export default function App() {
@@ -52,16 +49,6 @@ export default function App() {
       : "Google Calendar connection was cancelled. Manual Add-to-Calendar links remain available.";
   });
 
-  // Custom logo / background set by the owner ("" = use the default pictures in /public)
-  const [branding, setBranding] = useState({ logo: "", hero: "" });
-  const logoSrc = branding.logo || BRAND.logo;
-  const heroSrc = branding.hero || BRAND.hero;
-
-  useEffect(() => {
-    fetchBranding()
-      .then(setBranding)
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     api
@@ -119,7 +106,7 @@ export default function App() {
       <div className="min-h-screen bg-stone-50 text-stone-900">
         <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 bg-white px-6 py-3 shadow-sm">
           <div className="flex items-center gap-4">
-            <BrandLogo src={logoSrc} alt={BRAND.name} className="h-10 w-auto max-w-[200px] object-contain" />
+            <img src={BRAND.logo} alt={BRAND.name} className="h-10 w-auto max-w-[200px] object-contain" />
             <button
               onClick={() => {
                 if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
@@ -279,10 +266,11 @@ export default function App() {
   // Default restaurant dashboard
   return (
     <div className="page">
+      <section className="hero" style={{ backgroundImage: `url(${BRAND.hero})` }}>
       <header className="top">
         <div>
           <h1 className="brand">
-            <BrandLogo src={logoSrc} alt={BRAND.name} className="brand-logo" />
+            <img src={BRAND.logo} alt={BRAND.name} className="brand-logo" />
           </h1>
         </div>
 
@@ -347,11 +335,6 @@ export default function App() {
           )}
         </div>
       </header>
-
-      <section className="hero" style={{ backgroundImage: `url(${heroSrc})` }}>
-        <div className="hero-actions">
-          {showOwnerNav && <BrandingControls branding={branding} onChange={setBranding} />}
-        </div>
       </section>
 
       {calendarBanner && (

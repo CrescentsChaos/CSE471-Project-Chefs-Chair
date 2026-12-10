@@ -3,6 +3,7 @@ import { SEATING_AREAS } from '../constants';
 import {
   createReservation,
   fetchAvailability,
+  joinWaitlist,
   loadProfile,
   modifyReservation,
   saveProfile,
@@ -62,6 +63,7 @@ export default function TableReservationModal({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [confirmedBooking, setConfirmedBooking] = useState(null);
+  const [joinedEntry, setJoinedEntry] = useState(null); // set after joining the waitlist
 
   const venueName = availability?.venueName || reservation?.venueName || "Chef's Chair";
 
@@ -90,6 +92,9 @@ export default function TableReservationModal({
           if (!tableStillFree) {
             setSelectedTableNumber(stillValidSlot.availableTables[0]?.tableNumber || '');
           }
+        } else if ((data.fullSlots || []).some((s) => s.timeSlot === selectedTimeSlot)) {
+          // A full slot stays selected: the customer can join its waitlist
+          setSelectedTableNumber('');
         } else if (
           isModify &&
           date === reservation.date &&
@@ -119,6 +124,13 @@ export default function TableReservationModal({
   const availableSlots = (availability?.availableSlots || []).filter(
     (s) => Array.isArray(s.availableTables) && s.availableTables.length > 0
   );
+  // Slots with no free table (new bookings only): shown as "Full" so the customer can join the waitlist
+  const fullSlots = isModify ? [] : availability?.fullSlots || [];
+  const isFullSlotSelected = fullSlots.some((s) => s.timeSlot === selectedTimeSlot);
+  const allSlots = [
+    ...availableSlots.map((s) => ({ ...s, full: false })),
+    ...fullSlots.map((s) => ({ ...s, full: true })),
+  ].sort((a, b) => a.timeSlot.localeCompare(b.timeSlot));
   const activeSlot = availableSlots.find((s) => s.timeSlot === selectedTimeSlot);
   const matchingTables = activeSlot?.availableTables || [];
 
@@ -170,6 +182,10 @@ export default function TableReservationModal({
         email: payload.customerEmail,
         phone: payload.customerPhone,
       });
+      if (isFullSlotSelected) {
+        setJoinedEntry(await joinWaitlist(payload));
+        return;
+      }
       const saved = isModify
         ? await modifyReservation(reservation._id, payload)
         : await createReservation(payload);
@@ -211,7 +227,41 @@ export default function TableReservationModal({
           </button>
         </div>
 
-        {confirmedBooking ? (
+        {joinedEntry ? (
+          <div className="mt-6 space-y-4">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-950">
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">On the waitlist</p>
+              <h3 className="mt-1 font-display text-xl">
+                You are #{joinedEntry.position} in line · {joinedEntry.date} at {joinedEntry.startTime}
+              </h3>
+              <p className="mt-2 text-sm">
+                If a table opens up you will get a notification, and the table is held for you for{' '}
+                {joinedEntry.offerMinutes} minutes. Confirm it in My Reservations.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {onViewMyReservations && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onViewMyReservations();
+                  }}
+                  className="rounded-md border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100"
+                >
+                  Go to My Reservations
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-md bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-dark"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : confirmedBooking ? (
           <div className="mt-6 space-y-4">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-950">
               <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
@@ -348,7 +398,7 @@ export default function TableReservationModal({
                 </p>
               )}
 
-              {!loadingSlots && !slotsError && availableSlots.length === 0 && !isKeepingCurrentSlotInModify ? (
+              {!loadingSlots && !slotsError && allSlots.length === 0 && !isKeepingCurrentSlotInModify ? (
                 <div className="rounded-lg border border-dashed border-stone-300 bg-stone-50 p-4 text-sm text-stone-600">
                   No tables at {venueName} match a party of {partySize} in{' '}
                   {seatingArea === 'any' ? 'any seating area' : seatingArea} on {date}. Try another
@@ -367,7 +417,7 @@ export default function TableReservationModal({
                       id="res-time-slot"
                       value={selectedTimeSlot}
                       onChange={(e) => handleSelectSlot(e.target.value)}
-                      disabled={loadingSlots || (availableSlots.length === 0 && !isKeepingCurrentSlotInModify)}
+                      disabled={loadingSlots || (allSlots.length === 0 && !isKeepingCurrentSlotInModify)}
                       required
                       className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-pine focus:outline-none focus:ring-1 focus:ring-pine disabled:bg-stone-100 disabled:text-stone-500"
                     >
@@ -378,15 +428,25 @@ export default function TableReservationModal({
                           (Current slot · Table {reservation.tableNumber})
                         </option>
                       )}
-                      {availableSlots.map((slot) => (
+                      {allSlots.map((slot) => (
                         <option key={slot.timeSlot} value={slot.timeSlot}>
-                          {formatTime12h(slot.timeSlot)} – {formatTime12h(slot.endTime)} (
-                          {slot.availableTables.length}{' '}
-                          {slot.availableTables.length === 1 ? 'table' : 'tables'} available)
+                          {formatTime12h(slot.timeSlot)} – {formatTime12h(slot.endTime)}{' '}
+                          {slot.full
+                            ? '(Full · join waitlist)'
+                            : `(${slot.availableTables.length} ${
+                                slot.availableTables.length === 1 ? 'table' : 'tables'
+                              } available)`}
                         </option>
                       ))}
                     </select>
                   </div>
+
+                  {isFullSlotSelected && (
+                    <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                      Every table is booked for this time. Join the waitlist and we will notify you if one opens up
+                      (the table is then held for you for {availability?.waitlistOfferMinutes || 15} minutes).
+                    </p>
+                  )}
 
                   {activeSlot && (
                     <div className="space-y-2 pt-1">
@@ -519,6 +579,8 @@ export default function TableReservationModal({
               >
                 {submitting
                   ? 'Saving…'
+                  : isFullSlotSelected
+                  ? 'Join Waitlist'
                   : isModify
                   ? 'Save Changes'
                   : 'Confirm Reservation'}

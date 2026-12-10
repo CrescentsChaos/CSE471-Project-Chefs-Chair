@@ -1,7 +1,7 @@
-const Restaurant = require("../models/Restaurant");
+const VenueConfig = require("../models/VenueConfig");
 const Reservation = require("../models/Reservation");
 const Waitlist = require("../models/Waitlist");
-const { asyncHandler, httpError, assertRestaurantOwner, assertEmail, assertCentral } = require("../utils/helpers");
+const { asyncHandler, httpError, assertEmail } = require("../utils/helpers");
 const {
   assertValidDate,
   parsePartySize,
@@ -9,7 +9,8 @@ const {
   computeValidatedSlot,
   slotStartMs,
   matchingTables,
-  hasTableConflict,
+  bufferMinutesOf,
+  getBusyTableNumbers,
   findFreeTable,
 } = require("../utils/slots");
 const { OFFER_MINUTES, queuePosition, processWaitlist, expireStaleOffers } = require("../services/waitlist");
@@ -30,53 +31,59 @@ function loadOwnEntry(entry, user) {
 
 // POST /api/waitlist   (customer) - only allowed when the slot really has no free table
 exports.joinWaitlist = asyncHandler(async (req, res) => {
-  const { restaurantId, date, startTime, partySize, seatingPreference, customerName, customerEmail, customerPhone, specialRequests } = req.body;
+  const { date, partySize, customerName, customerEmail, customerPhone, specialRequests } = req.body;
+  const rawTimeSlot = req.body.timeSlot ?? req.body.startTime;
+  const rawArea = req.body.seatingArea ?? req.body.seatingPreference;
 
-  if (!restaurantId) throw httpError(400, "restaurantId is required");
   if (!customerName || !String(customerName).trim()) throw httpError(400, "customerName is required");
-  const email = assertEmail(customerEmail);
+  const email = customerEmail && String(customerEmail).trim() ? assertEmail(customerEmail) : "";
   assertValidDate(date);
   const parsedPartySize = parsePartySize(partySize);
-  const area = normalizeSeatingPreference(seatingPreference);
+  const area = normalizeSeatingPreference(rawArea);
 
-  const restaurant = await Restaurant.findById(restaurantId);
-  if (!restaurant) throw httpError(404, "Restaurant not found");
-  assertCentral(restaurant);
-
-  const slot = computeValidatedSlot(restaurant, startTime);
-  if (slotStartMs(date, slot.startTime) <= Date.now()) {
+  const venue = await VenueConfig.getSingleton();
+  const slot = computeValidatedSlot(venue, rawTimeSlot);
+  if (slotStartMs(date, slot.timeSlot) <= Date.now()) {
     throw httpError(400, "This time slot has already started");
   }
-  if (matchingTables(restaurant, parsedPartySize, area).length === 0) {
-    throw httpError(400, "No table at Chef's Table can seat this party in that seating area");
+  if (matchingTables(venue, parsedPartySize, area).length === 0) {
+    throw httpError(400, "No table at Chef's Chair can seat this party in that seating area");
   }
 
-  const request = { date, startTime: slot.startTime, endTime: slot.endTime, partySize: parsedPartySize, seatingPreference: area || "any" };
-  if (await findFreeTable(restaurant, request)) {
+  const request = {
+    date,
+    timeSlot: slot.timeSlot,
+    endTime: slot.endTime,
+    partySize: parsedPartySize,
+    seatingArea: area || "any",
+  };
+  if (await findFreeTable(venue, request)) {
     throw httpError(409, "A table is available for this slot - please book it directly instead of joining the waitlist");
   }
 
   const duplicate = await Waitlist.exists({
-    restaurant: restaurant._id,
     customerId: String(req.user.id),
     date,
-    startTime: slot.startTime,
+    startTime: slot.timeSlot,
     status: { $in: ["Waiting", "Offered"] },
   });
   if (duplicate) throw httpError(409, "You are already on the waitlist for this slot");
 
   const entry = await Waitlist.create({
-    restaurant: restaurant._id,
     customerId: String(req.user.id),
     customerName: String(customerName).trim(),
     customerEmail: email,
     customerPhone: customerPhone ? String(customerPhone).trim() : "",
     specialRequests: specialRequests ? String(specialRequests).trim() : "",
-    ...request,
+    date,
+    startTime: slot.timeSlot,
+    endTime: slot.endTime,
+    partySize: parsedPartySize,
+    seatingPreference: area || "any",
   });
 
   // A table may have been freed between the check above and the insert: make sure nobody is left waiting for it
-  await processWaitlist(restaurant._id, date);
+  await processWaitlist(date);
 
   res.status(201).json(await withPosition(await Waitlist.findById(entry._id)));
 });
@@ -84,10 +91,7 @@ exports.joinWaitlist = asyncHandler(async (req, res) => {
 // GET /api/waitlist/my   (customer)
 exports.getMyWaitlist = asyncHandler(async (req, res) => {
   await expireStaleOffers();
-  const entries = await Waitlist.find({ customerId: String(req.user.id) })
-    .populate("restaurant", "name")
-    .sort({ createdAt: -1 })
-    .limit(50);
+  const entries = await Waitlist.find({ customerId: String(req.user.id) }).sort({ createdAt: -1 }).limit(50);
   res.json(await Promise.all(entries.map(withPosition)));
 });
 
@@ -103,7 +107,7 @@ exports.leaveWaitlist = asyncHandler(async (req, res) => {
   if (!before) throw httpError(400, "You are no longer on this waitlist");
 
   // If we were holding a table, hand it to the next person right away
-  if (before.status === "Offered") await processWaitlist(before.restaurant, before.date);
+  if (before.status === "Offered") await processWaitlist(before.date);
 
   res.json(await withPosition(await Waitlist.findById(before._id)));
 });
@@ -114,7 +118,7 @@ async function returnToQueue(entry) {
     { _id: entry._id, status: "Offered" },
     { status: "Waiting", offeredTableId: null, offeredTableLabel: "", offerExpiresAt: null }
   );
-  await processWaitlist(entry.restaurant, entry.date);
+  await processWaitlist(entry.date);
 }
 
 // POST /api/waitlist/:id/confirm   (customer) - take the offered table before the offer expires
@@ -133,19 +137,20 @@ exports.confirmOffer = asyncHandler(async (req, res) => {
     throw httpError(400, "This time slot has already started");
   }
 
-  const restaurant = await Restaurant.findById(entry.restaurant);
-  const table = restaurant && restaurant.tables.id(entry.offeredTableId);
+  const venue = await VenueConfig.getSingleton();
+  const table = venue.tables.id(entry.offeredTableId);
   const tableOk = table && table.isActive !== false && table.capacity >= entry.partySize;
   // The entry's own hold is ignored here; any other booking on that table blocks us
   const conflict = tableOk
-    ? await hasTableConflict({
-        restaurantId: restaurant._id,
-        tableId: table._id,
-        date: entry.date,
-        startTime: entry.startTime,
-        endTime: entry.endTime,
-        excludeWaitlistId: entry._id,
-      })
+    ? (
+        await getBusyTableNumbers({
+          date: entry.date,
+          timeSlot: entry.startTime,
+          endTime: entry.endTime,
+          bufferMinutes: bufferMinutesOf(venue),
+          excludeWaitlistId: entry._id,
+        })
+      ).has(String(table.tableNumber))
     : true;
   if (!tableOk || conflict) {
     await returnToQueue(entry);
@@ -154,20 +159,20 @@ exports.confirmOffer = asyncHandler(async (req, res) => {
 
   // Create the reservation first (the hold keeps everybody else off the table), then close the offer atomically
   const reservation = await Reservation.create({
-    restaurant: restaurant._id,
+    venueName: venue.venueName,
     customerId: entry.customerId,
     customerName: entry.customerName,
     customerEmail: entry.customerEmail,
     customerPhone: entry.customerPhone,
     date: entry.date,
-    startTime: entry.startTime,
+    timeSlot: entry.startTime,
     endTime: entry.endTime,
     partySize: entry.partySize,
-    seatingPreference: table.seatingArea,
+    seatingArea: table.seatingArea,
+    tableNumber: table.tableNumber,
     tableId: table._id,
-    tableLabel: table.label,
     specialRequests: entry.specialRequests,
-    status: "Confirmed", // the restaurant itself offered this table, so no extra approval step
+    status: "Confirmed", // the venue itself offered this table, so no extra approval step
   });
 
   const claimed = await Waitlist.findOneAndUpdate(
@@ -181,16 +186,15 @@ exports.confirmOffer = asyncHandler(async (req, res) => {
   }
 
   await onReservationConfirmed(reservation).catch((err) =>
-    console.error("Confirmation QR/email failed:", err.message)
+    console.error("Confirmation QR/notification failed:", err.message)
   );
   res.status(201).json(reservation);
 });
 
-// GET /api/waitlist/restaurant/:restaurantId?date=YYYY-MM-DD   (owner/admin) - people currently in the queue
-exports.getRestaurantWaitlist = asyncHandler(async (req, res) => {
-  await assertRestaurantOwner(req.params.restaurantId, req.user);
+// GET /api/waitlist/venue?date=YYYY-MM-DD   (owner/admin) - people currently in the queue
+exports.getVenueWaitlist = asyncHandler(async (req, res) => {
   await expireStaleOffers();
-  const filter = { restaurant: req.params.restaurantId, status: { $in: ["Waiting", "Offered"] } };
+  const filter = { status: { $in: ["Waiting", "Offered"] } };
   if (req.query.date) filter.date = assertValidDate(req.query.date);
   const entries = await Waitlist.find(filter).sort({ date: 1, startTime: 1, createdAt: 1 });
   res.json(await Promise.all(entries.map(withPosition)));

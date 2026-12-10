@@ -10,13 +10,18 @@ async function ensureCentralRestaurant() {
       existing.description = "Book a seat here.";
       await existing.save();
     }
+    // the logo is a PNG now (the old default was an SVG)
+    if (existing.logo === "/logo-mark.svg") {
+      existing.logo = "/logo-mark.png";
+      await existing.save();
+    }
     return;
   }
   await Restaurant.create({
     name: "Chef's Table",
     location: "Central dining hall",
     isCentral: true,
-    logo: "/logo-mark.svg",
+    logo: "/logo-mark.png",
     cuisineType: "Dining hub",
     description: "Book a seat here.",
     openingHours: { open: "10:00", close: "22:00" },

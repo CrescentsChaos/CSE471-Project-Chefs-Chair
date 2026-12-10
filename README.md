@@ -10,7 +10,7 @@ Stack: React (Vite) + TailwindCSS, Node + Express, MongoDB + Mongoose.
 ### 1. Server
 ```bash
 cd server
-cp .env.example .env   # set MONGO_URI (and optionally SMTP_*)
+cp .env.example .env   # set MONGO_URI
 npm install
 npm run dev            # http://localhost:1530
 ```
@@ -29,26 +29,20 @@ npm run dev            # http://localhost:5173
 - **Seats**: only Chef's Table can be reserved. Partner restaurants have menus and orders, not tables.
 - **Orders**: a customer orders from one partner restaurant, chooses *deliver to my seat* (needs a Chef's Table booking) or *pickup*.
   The restaurant confirms or declines the order.
-- **Waitlist**: if no table fits the date/time/party size, the customer can join the waitlist for that slot and sees their queue
-  position. When a table is freed (cancellation, decline, change of booking, new table), the first waiting customer whose request
-  fits gets an in-app notification and an email, and the table is **held for 15 minutes** (`WAITLIST_OFFER_MINUTES`).
+- **Waitlist**: if every table is booked for a time slot, the booking form still lists that slot as "Full" and the customer can join
+  the waitlist for it and sees their queue position. When a table is freed (cancellation, decline, change of booking, new table),
+  the first waiting customer whose request fits gets an in-app notification, and the table is **held for 15 minutes** (`WAITLIST_OFFER_MINUTES`).
   If they do not confirm in time, the table passes to the next customer. Customers can leave at any time (My Reservations).
   Confirming creates a Confirmed reservation.
 - **QR codes**: created once, at the moment a reservation or order is **confirmed** (never while just viewing). The server calls the free QR API
-  (`api.qrserver.com`, no key) with `CT1|<reference>|<token>`. The image is shown in My Reservations / My Orders and attached to the
-  confirmation email. Staff open **Scan QR** in Owner Mode (or `<site address>/#scan`): camera (Chrome/Edge/Android) or scanner/paste. A valid code checks in the
+  (`api.qrserver.com`, no key) with `CT1|<reference>|<token>`. The image is shown in My Reservations / My Orders. Staff open **Scan QR** in Owner Mode (or `<site address>/#scan`): camera (Chrome/Edge/Android) or scanner/paste. A valid code checks in the
   reservation (today only) or marks the order handed over. **Each code works once.**
 - **Notifications**: bell icon in the header (polls every 20 s).
 
-## Email
-
-Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` in `server/.env`. Without `SMTP_HOST`, emails are printed in
-the server console instead (handy for development).
-
 ## Logo and background
 
-Owner Mode shows **Change logo** and **Change background** on the home picture (and a button to go back to the default).
-Uploads are PNG/JPG/WEBP, up to 5 MB, stored in `server/uploads`. The defaults are `client/public/logo.svg` and `hero.svg`.
+The pictures are fixed PNG files in `client/public`: `logo.png`, `logo-mark.png` and `hero.png` (the home background).
+Replace those files to change them.
 
 ## Auth
 

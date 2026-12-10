@@ -18,7 +18,7 @@ function formatCountdown(ms) {
 }
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
-const CUTOFF_MESSAGE = 'Cannot modify/cancel within 2 hours of reservation';
+const CUTOFF_MESSAGE = 'Cannot modify within 2 hours of reservation';
 
 function isWithinCutoff(reservation, nowMs) {
   const startMs = new Date(`${reservation.date}T${reservation.timeSlot}:00`).getTime();
@@ -200,10 +200,9 @@ export default function CustomerReservationsPage({ onOpenReserveModal, weatherRe
             </button>
             <button
               type="button"
-              disabled={blockedByCutoff}
-              title={blockedByCutoff ? CUTOFF_MESSAGE : 'Cancel this reservation'}
+              title="Cancel this reservation"
               onClick={() => handleCancel(r)}
-              className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50"
             >
               Cancel
             </button>
@@ -221,8 +220,9 @@ export default function CustomerReservationsPage({ onOpenReserveModal, weatherRe
             My Reservations · Chef&apos;s Chair
           </h1>
           <p className="mt-1 text-sm text-stone-600">
-            Track your upcoming and past Chef&apos;s Chair table bookings. Modifications and
-            cancellations are allowed up to 2 hours before start time.
+            Track your upcoming and past Chef&apos;s Chair table bookings. You can cancel any
+            time (people on the waitlist are notified right away). Modifications are allowed up to 2
+            hours before start time.
           </p>
         </div>
 

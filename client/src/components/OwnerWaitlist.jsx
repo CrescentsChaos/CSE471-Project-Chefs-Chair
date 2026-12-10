@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { fetchRestaurantWaitlist } from '../api/reservationApi';
+import { fetchVenueWaitlist } from '../api/reservationApi';
 
 // Read-only view of who is currently queueing for a table (offers and expiry run automatically on the server).
-export default function OwnerWaitlist({ restaurantId }) {
+export default function OwnerWaitlist() {
   const [entries, setEntries] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     const load = () =>
-      fetchRestaurantWaitlist(restaurantId)
+      fetchVenueWaitlist()
         .then((list) => {
           setEntries(list);
           setError('');
@@ -17,7 +17,7 @@ export default function OwnerWaitlist({ restaurantId }) {
     load();
     const poll = setInterval(load, 15000);
     return () => clearInterval(poll);
-  }, [restaurantId]);
+  }, []);
 
   return (
     <section className="space-y-3 pt-4">

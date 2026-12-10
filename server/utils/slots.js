@@ -1,4 +1,6 @@
-// Slot / table helpers shared by the reservation controller and the waitlist service.
+// Slot / table helpers shared by the reservation controller and the waitlist.
+// Everything here works on the Chef's Chair venue (VenueConfig tables) and on Reservation's
+// timeSlot / endTime / tableNumber fields, the same data the booking form uses.
 const { SEATING_AREAS } = require("../models/VenueConfig");
 const Reservation = require("../models/Reservation");
 const { ACTIVE_RESERVATION_STATUSES } = require("../models/Reservation");
@@ -67,35 +69,37 @@ function normalizeSeatingPreference(seatingPreference) {
   return seatingPreference;
 }
 
-function getRestaurantSchedule(restaurant) {
-  const open = restaurant.openingHours?.open || "10:00";
-  const close = restaurant.openingHours?.close || "22:00";
-  const slotDurationMinutes = restaurant.slotDurationMinutes || 90;
-  const openMinutes = parseTimeMinutes(open, "Restaurant opening time");
-  const closeMinutes = parseTimeMinutes(close, "Restaurant closing time");
+// Opening hours and dining window of the venue
+function getVenueSchedule(venue) {
+  const openTime = venue.openingHours?.openTime || "10:00";
+  const closeTime = venue.openingHours?.closeTime || "22:00";
+  const reservationDurationMinutes = venue.openingHours?.reservationDurationMinutes ?? 90;
+  const openMinutes = parseTimeMinutes(openTime, "Opening time");
+  const closeMinutes = parseTimeMinutes(closeTime, "Closing time");
   if (openMinutes >= closeMinutes) {
-    throw httpError(400, "Restaurant opening hours are invalid");
+    throw httpError(400, "Venue opening hours are invalid");
   }
-  return { open, close, openMinutes, closeMinutes, slotDurationMinutes };
+  return { openTime, closeTime, openMinutes, closeMinutes, reservationDurationMinutes };
 }
 
-function computeValidatedSlot(restaurant, startTime) {
-  const schedule = getRestaurantSchedule(restaurant);
-  const startMinutes = parseTimeMinutes(startTime, "startTime");
-  const endMinutes = startMinutes + schedule.slotDurationMinutes;
+// Gap kept between two bookings on the same table (same value the booking form uses)
+function bufferMinutesOf(venue) {
+  return venue.openingHours?.slotDurationMinutes ?? 30;
+}
+
+function computeValidatedSlot(venue, timeSlot) {
+  const schedule = getVenueSchedule(venue);
+  const startMinutes = parseTimeMinutes(timeSlot, "timeSlot");
+  const endMinutes = startMinutes + schedule.reservationDurationMinutes;
 
   if (startMinutes < schedule.openMinutes || endMinutes > schedule.closeMinutes) {
     throw httpError(
       400,
-      `Selected time must allow a ${schedule.slotDurationMinutes}-minute dining slot within opening hours (${schedule.open} - ${schedule.close})`
+      `Selected time must allow a ${schedule.reservationDurationMinutes}-minute reservation within opening hours (${schedule.openTime} - ${schedule.closeTime})`
     );
   }
 
-  return {
-    startTime: formatMinutes(startMinutes),
-    endTime: formatMinutes(endMinutes),
-    schedule,
-  };
+  return { timeSlot: formatMinutes(startMinutes), endTime: formatMinutes(endMinutes) };
 }
 
 // Local calendar date as YYYY-MM-DD (same local-time convention as the rest of the app)
@@ -112,97 +116,64 @@ function slotStartMs(date, startTime) {
 }
 
 // Active tables that fit the party (and seating area, if any), smallest first
-function matchingTables(restaurant, partySize, areaFilter) {
-  return (restaurant.tables || [])
+function matchingTables(venue, partySize, areaFilter) {
+  return (venue.tables || [])
     .filter(
       (t) =>
         t.isActive !== false &&
         t.capacity >= partySize &&
         (!areaFilter || t.seatingArea === areaFilter)
     )
-    .sort((a, b) => a.capacity - b.capacity || a.label.localeCompare(b.label));
+    .sort((a, b) => a.capacity - b.capacity || a.tableNumber.localeCompare(b.tableNumber));
+}
+
+// An existing block [start, end) keeps its table busy from (start - buffer) to (end + buffer)
+function blockOverlaps(block, reqStartMin, reqEndMin, bufferMinutes) {
+  const start = parseTimeMinutes(block.timeSlot, "Start time");
+  const end = parseTimeMinutes(block.endTime, "End time");
+  return start - bufferMinutes < reqEndMin && end + bufferMinutes > reqStartMin;
 }
 
 // A table offered to a waitlisted customer is held (blocked for everyone else) until the offer expires.
-// Table ids that are taken during [startTime, endTime): active reservations + live waitlist holds.
-async function getBusyTableIds({
-  restaurantId,
-  date,
-  startTime,
-  endTime,
-  excludeReservationId,
-  excludeWaitlistId,
-}) {
-  const overlap = { startTime: { $lt: endTime }, endTime: { $gt: startTime } };
-  const reservationQuery = {
-    restaurant: restaurantId,
-    date,
-    status: { $in: ACTIVE_RESERVATION_STATUSES },
-    ...overlap,
-  };
-  if (excludeReservationId) reservationQuery._id = { $ne: excludeReservationId };
+// Returns those holds shaped like reservations: [{ tableNumber, timeSlot, endTime }]
+async function loadHolds(date, excludeWaitlistId) {
+  const query = { date, status: "Offered", offerExpiresAt: { $gt: new Date() } };
+  if (excludeWaitlistId) query._id = { $ne: excludeWaitlistId };
+  const holds = await Waitlist.find(query).select("offeredTableLabel startTime endTime").lean();
+  return holds.map((h) => ({ tableNumber: String(h.offeredTableLabel), timeSlot: h.startTime, endTime: h.endTime }));
+}
 
-  const holdQuery = {
-    restaurant: restaurantId,
-    date,
-    status: "Offered",
-    offerExpiresAt: { $gt: new Date() },
-    ...overlap,
-  };
-  if (excludeWaitlistId) holdQuery._id = { $ne: excludeWaitlistId };
-
+// Table numbers that are taken during [timeSlot, endTime): active reservations + live waitlist holds
+async function getBusyTableNumbers({ date, timeSlot, endTime, bufferMinutes = 0, excludeWaitlistId }) {
   const [reservations, holds] = await Promise.all([
-    Reservation.find(reservationQuery).select("tableId").lean(),
-    Waitlist.find(holdQuery).select("offeredTableId").lean(),
-  ]);
-  return new Set([
-    ...reservations.map((r) => String(r.tableId)),
-    ...holds.map((h) => String(h.offeredTableId)),
-  ]);
-}
-
-async function hasTableConflict({ tableId, ...slot }) {
-  const busy = await getBusyTableIds(slot);
-  return busy.has(String(tableId));
-}
-
-// Every busy block on one day: [{ tableId, startTime, endTime }]
-async function loadDayBusy(restaurantId, date) {
-  const [reservations, holds] = await Promise.all([
-    Reservation.find({
-      restaurant: restaurantId,
-      date,
-      status: { $in: ACTIVE_RESERVATION_STATUSES },
-    })
-      .select("tableId startTime endTime")
+    Reservation.find({ date, status: { $in: ACTIVE_RESERVATION_STATUSES } })
+      .select("tableNumber timeSlot endTime")
       .lean(),
-    Waitlist.find({
-      restaurant: restaurantId,
-      date,
-      status: "Offered",
-      offerExpiresAt: { $gt: new Date() },
-    })
-      .select("offeredTableId startTime endTime")
-      .lean(),
+    loadHolds(date, excludeWaitlistId),
   ]);
-  return [
-    ...reservations.map((r) => ({ tableId: String(r.tableId), startTime: r.startTime, endTime: r.endTime })),
-    ...holds.map((h) => ({ tableId: String(h.offeredTableId), startTime: h.startTime, endTime: h.endTime })),
-  ];
+  const reqStart = parseTimeMinutes(timeSlot, "timeSlot");
+  const reqEnd = parseTimeMinutes(endTime, "endTime");
+  return new Set(
+    [...reservations, ...holds]
+      .filter((b) => blockOverlaps(b, reqStart, reqEnd, bufferMinutes))
+      .map((b) => String(b.tableNumber))
+  );
 }
 
-// First free table (smallest that fits) for a slot, or null. slot = { date, startTime, endTime, partySize, seatingPreference }
-async function findFreeTable(restaurant, slot) {
-  const area = normalizeSeatingPreference(slot.seatingPreference);
-  const candidates = matchingTables(restaurant, slot.partySize, area);
+// First free table (smallest that fits) for a slot, or null.
+// slot = { date, timeSlot, endTime, partySize, seatingArea }
+async function findFreeTable(venue, slot, excludeWaitlistId) {
+  const area = normalizeSeatingPreference(slot.seatingArea);
+  const candidates = matchingTables(venue, slot.partySize, area);
   if (candidates.length === 0) return null;
-  const busy = await getBusyTableIds({
-    restaurantId: restaurant._id,
+  const busy = await getBusyTableNumbers({
     date: slot.date,
-    startTime: slot.startTime,
+    timeSlot: slot.timeSlot,
     endTime: slot.endTime,
+    bufferMinutes: bufferMinutesOf(venue),
+    excludeWaitlistId,
   });
-  return candidates.find((t) => !busy.has(String(t._id))) || null;
+  return candidates.find((t) => !busy.has(String(t.tableNumber))) || null;
 }
 
 module.exports = {
@@ -213,13 +184,14 @@ module.exports = {
   assertValidDate,
   parsePartySize,
   normalizeSeatingPreference,
-  getRestaurantSchedule,
+  getVenueSchedule,
+  bufferMinutesOf,
   computeValidatedSlot,
   todayLocal,
   slotStartMs,
   matchingTables,
-  getBusyTableIds,
-  hasTableConflict,
-  loadDayBusy,
+  blockOverlaps,
+  loadHolds,
+  getBusyTableNumbers,
   findFreeTable,
 };

@@ -11,6 +11,8 @@ const QrCode = require("../models/QrCode");
 const { asyncHandler, httpError, assertEmail } = require("../utils/helpers");
 const { onReservationConfirmed, attachQr } = require("../services/confirmations");
 const { createNotification } = require("../services/notifications");
+const { loadHolds, slotStartMs } = require("../utils/slots");
+const { OFFER_MINUTES, processWaitlist, processAllDates } = require("../services/waitlist");
 
 const DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 const CUTOFF_MS = 2 * 60 * 60 * 1000; // 2-hour modification/cancellation cutoff
@@ -136,7 +138,7 @@ function assertOutsideCutoff(dateStr, timeSlotStr) {
   if (startTimestamp - Date.now() < CUTOFF_MS) {
     throw httpError(
       400,
-      "Reservations cannot be modified or cancelled within 2 hours of the scheduled start time"
+      "Reservations cannot be modified within 2 hours of the scheduled start time"
     );
   }
 }
@@ -170,7 +172,9 @@ async function hasTableConflict({
     query._id = { $ne: excludeReservationId };
   }
   const activeForTable = await Reservation.find(query).select("timeSlot endTime").lean();
-  return activeForTable.some((r) =>
+  // a table held for a waitlisted customer counts as taken
+  const holds = (await loadHolds(date)).filter((h) => h.tableNumber === String(tableNumber));
+  return [...activeForTable, ...holds].some((r) =>
     reservationsOverlapWithBuffer(r, reqStartMin, reqEndMin, bufferMinutes)
   );
 }
@@ -194,8 +198,9 @@ async function getConflictingTableNumbers({
   const activeReservations = await Reservation.find(query)
     .select("tableNumber timeSlot endTime")
     .lean();
+  const holds = await loadHolds(date); // tables held for waitlisted customers
   return new Set(
-    activeReservations
+    [...activeReservations, ...holds]
       .filter((r) => reservationsOverlapWithBuffer(r, reqStartMin, reqEndMin, bufferMinutes))
       .map((r) => String(r.tableNumber))
   );
@@ -365,6 +370,7 @@ exports.updateVenueConfig = asyncHandler(async (req, res) => {
   }
 
   await venue.save();
+  await processAllDates(); // new / re-enabled tables may fit someone on the waitlist
   res.json(venue);
 });
 
@@ -402,6 +408,8 @@ exports.getAvailability = asyncHandler(async (req, res) => {
         reservationDurationMinutes: schedule.reservationDurationMinutes,
       },
       availableSlots: [],
+      fullSlots: [],
+      waitlistOfferMinutes: OFFER_MINUTES,
     });
   }
 
@@ -411,8 +419,10 @@ exports.getAvailability = asyncHandler(async (req, res) => {
   })
     .select("tableNumber timeSlot endTime")
     .lean();
+  const bookedBlocks = [...activeReservations, ...(await loadHolds(date))];
 
   const availableSlots = [];
+  const fullSlots = []; // slots that match but have no free table: the customer can join the waitlist
   const stepMinutes = schedule.reservationDurationMinutes + schedule.slotDurationMinutes;
   for (
     let startMin = schedule.openMinutes;
@@ -424,7 +434,7 @@ exports.getAvailability = asyncHandler(async (req, res) => {
     const candidateEnd = formatMinutes(endMin);
 
     const bookedNumbers = new Set(
-      activeReservations
+      bookedBlocks
         .filter((r) =>
           reservationsOverlapWithBuffer(r, startMin, endMin, schedule.slotDurationMinutes)
         )
@@ -446,6 +456,8 @@ exports.getAvailability = asyncHandler(async (req, res) => {
         endTime: candidateEnd,
         availableTables,
       });
+    } else if (slotStartMs(date, candidateStart) > Date.now()) {
+      fullSlots.push({ timeSlot: candidateStart, endTime: candidateEnd });
     }
   }
 
@@ -461,6 +473,8 @@ exports.getAvailability = asyncHandler(async (req, res) => {
       reservationDurationMinutes: schedule.reservationDurationMinutes,
     },
     availableSlots,
+    fullSlots,
+    waitlistOfferMinutes: OFFER_MINUTES,
   });
 });
 
@@ -574,7 +588,7 @@ exports.listReservations = asyncHandler(async (req, res) => {
   res.json(reservations);
 });
 
-// PATCH /api/reservations/:id   (customer modify or cancel within 2-hour cutoff)
+// PATCH /api/reservations/:id   (customer modify (2-hour cutoff) or cancel (any time))
 exports.updateReservation = asyncHandler(async (req, res) => {
   const reservation = await Reservation.findById(req.params.id);
   if (!reservation) throw httpError(404, "Reservation not found");
@@ -586,15 +600,16 @@ exports.updateReservation = asyncHandler(async (req, res) => {
     throw httpError(400, `Cannot modify a reservation with status ${reservation.status}`);
   }
 
-  assertOutsideCutoff(reservation.date, reservation.timeSlot);
-
-  // Support cancelling directly via PATCH /api/reservations/:id
+  // Support cancelling directly via PATCH /api/reservations/:id (cancelling is always allowed)
   const requestedStatus = normalizeStatusInput(req.body.status);
   if (req.body.action === "cancel" || requestedStatus === "Cancelled") {
     reservation.status = "Cancelled";
     await reservation.save();
+    await processWaitlist(reservation.date); // the table is free again: offer it to the waitlist
     return res.json(reservation);
   }
+
+  assertOutsideCutoff(reservation.date, reservation.timeSlot); // changing a booking still needs 2 hours notice
 
   const venue = await VenueConfig.getSingleton();
 
@@ -658,6 +673,7 @@ exports.updateReservation = asyncHandler(async (req, res) => {
     }
   }
 
+  const oldDate = reservation.date;
   reservation.date = nextDate;
   reservation.timeSlot = nextTimeSlot;
   reservation.endTime = nextEndTime;
@@ -685,6 +701,7 @@ exports.updateReservation = asyncHandler(async (req, res) => {
   }
 
   await reservation.save();
+  await processWaitlist(oldDate); // the old time / table may be free now
   res.json(reservation);
 });
 
@@ -700,10 +717,10 @@ exports.cancelReservation = asyncHandler(async (req, res) => {
     throw httpError(400, `Cannot cancel a reservation with status ${reservation.status}`);
   }
 
-  assertOutsideCutoff(reservation.date, reservation.timeSlot);
-
+  // No time limit: customers can cancel freely, which also moves the waitlist forward
   reservation.status = "Cancelled";
   await reservation.save();
+  await processWaitlist(reservation.date); // the table is free again
   res.json(reservation);
 });
 
@@ -750,10 +767,10 @@ exports.updateReservationStatus = asyncHandler(async (req, res) => {
   reservation.status = nextStatus;
   await reservation.save();
 
-  // Confirmed -> QR code + notification + email (a failure here must not undo the confirmation)
+  // Confirmed -> QR code + notification (a failure here must not undo the confirmation)
   if (nextStatus === "Confirmed" && previousStatus !== "Confirmed") {
     await onReservationConfirmed(reservation).catch((err) =>
-      console.error("Confirmation QR/email failed:", err.message)
+      console.error("Confirmation QR/notification failed:", err.message)
     );
   }
   if (nextStatus === "Declined") {
@@ -763,6 +780,13 @@ exports.updateReservationStatus = asyncHandler(async (req, res) => {
       message: `Your request for ${reservation.date} at ${reservation.timeSlot} was declined.`,
       data: { reservationId: String(reservation._id) },
     }).catch((err) => console.error("Notification failed:", err.message));
+  }
+  // Declined / no-show / completed: the table is free again for the waitlist
+  if (
+    ACTIVE_RESERVATION_STATUSES.includes(previousStatus) &&
+    !ACTIVE_RESERVATION_STATUSES.includes(nextStatus)
+  ) {
+    await processWaitlist(reservation.date);
   }
   // Checked in by hand: its QR code must not be usable afterwards
   if (nextStatus === "CheckedIn") {

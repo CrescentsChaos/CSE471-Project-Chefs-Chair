@@ -410,7 +410,7 @@ export default function OwnerReservationsPage({ weatherRestaurantId = null }) {
             </div>
           )}
 
-          {weatherRestaurantId && <OwnerWaitlist restaurantId={weatherRestaurantId} />}
+          <OwnerWaitlist />
         </section>
       ) : (
         <section className="space-y-6">

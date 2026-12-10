@@ -22,7 +22,6 @@ app.use("/api/notifications", require("./routes/notificationRoutes"));
 app.use("/api/orders", require("./routes/orderRoutes"));
 app.use("/api/calendar", require("./routes/calendarRoutes"));
 app.use("/api/qr", require("./routes/qrRoutes"));
-app.use("/api/branding", require("./routes/brandingRoutes"));
 app.use("/api/weather", require("./routes/weatherRoutes")); // Weather Forecast feature
 app.use("/api", require("./routes/menuRoutes"));
 

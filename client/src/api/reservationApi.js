@@ -129,8 +129,7 @@ export const fetchMyWaitlist = () => request('/waitlist/my');
 export const confirmWaitlistOffer = (id) => request(`/waitlist/${id}/confirm`, { method: 'POST' });
 export const leaveWaitlist = (id) => request(`/waitlist/${id}/leave`, { method: 'PATCH' });
 // Waitlist (owner)
-export const fetchRestaurantWaitlist = (restaurantId) =>
-  request(`/waitlist/restaurant/${restaurantId}`, { as: 'owner' });
+export const fetchVenueWaitlist = () => request('/waitlist/venue', { as: 'owner' });
 
 // Notifications (customer)
 export const fetchNotifications = () => request('/notifications');
@@ -166,12 +165,3 @@ export const fetchCalendarAuthUrl = (email = '') =>
 
 // Staff: verify a scanned QR code (checks in a reservation / confirms an order handover)
 export const verifyQr = (code) => request('/qr/verify', { method: 'POST', body: { code }, as: 'owner' });
-
-// Site pictures: slot is 'logo' or 'hero' (the background). Empty string = default picture.
-export const fetchBranding = () => request('/branding');
-export const uploadBrandingPicture = (slot, file) => {
-  const form = new FormData();
-  form.append('image', file);
-  return request(`/branding/${slot}`, { method: 'PUT', form, as: 'owner' });
-};
-export const resetBrandingPicture = (slot) => request(`/branding/${slot}`, { method: 'DELETE', as: 'owner' });

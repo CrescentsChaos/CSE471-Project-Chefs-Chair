@@ -39,7 +39,7 @@ export const RESERVATION_STATUS_STYLES = {
 
 
 // Brand pictures live in client/public. Replace the files (or change the paths) to use your own.
-export const BRAND = { logo: '/logo.svg', logoMark: '/logo-mark.svg', hero: '/hero.svg', name: "Chef's Chair" };
+export const BRAND = { logo: '/logo.png', logoMark: '/logo-mark.png', hero: '/hero.png', name: "Chef's Chair" };
 
 export const ORDER_STATUS_STYLES = {
   Pending: 'bg-amber-100 text-amber-800 border-amber-200',

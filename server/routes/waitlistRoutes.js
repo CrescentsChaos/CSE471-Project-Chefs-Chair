@@ -11,6 +11,6 @@ router.post("/:id/confirm", protect, waitlist.confirmOffer);
 router.patch("/:id/leave", protect, waitlist.leaveWaitlist);
 
 // ---- Owner / Admin ----
-router.get("/restaurant/:restaurantId", protect, requireRole("owner", "admin"), waitlist.getRestaurantWaitlist);
+router.get("/venue", protect, requireRole("owner", "admin"), waitlist.getVenueWaitlist);
 
 module.exports = router;

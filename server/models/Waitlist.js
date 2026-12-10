@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const { SEATING_AREAS } = require("./VenueConfig");
 
+// One global queue: Chef's Chair is the only venue with seats.
 // Waiting  -> in the queue
 // Offered  -> a table is held for the customer until offerExpiresAt
 // Confirmed-> customer took the table (a Reservation was created)
@@ -10,10 +11,9 @@ const ACTIVE_WAITLIST_STATUSES = ["Waiting", "Offered"];
 
 const waitlistSchema = new mongoose.Schema(
   {
-    restaurant: { type: mongoose.Schema.Types.ObjectId, ref: "Restaurant", required: true, index: true },
     customerId: { type: String, required: true, index: true },
     customerName: { type: String, required: true, trim: true },
-    customerEmail: { type: String, required: true, trim: true, lowercase: true },
+    customerEmail: { type: String, trim: true, lowercase: true, default: "" },
     customerPhone: { type: String, trim: true, default: "" },
     date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
     startTime: { type: String, required: true },
@@ -30,7 +30,7 @@ const waitlistSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-waitlistSchema.index({ restaurant: 1, date: 1, startTime: 1, status: 1 });
+waitlistSchema.index({ date: 1, startTime: 1, status: 1 });
 waitlistSchema.index({ status: 1, offerExpiresAt: 1 });
 
 module.exports = mongoose.model("Waitlist", waitlistSchema);
