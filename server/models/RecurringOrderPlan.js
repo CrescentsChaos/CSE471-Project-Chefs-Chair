@@ -23,12 +23,6 @@ const recurringOrderPlanSchema = new mongoose.Schema(
     items: { type: [planItemSchema], validate: [(v) => v.length > 0, "A recurring plan needs at least one dish"] },
     total: { type: Number, required: true, min: 0 },
     deliveryAddress: { type: String, trim: true, default: "" },
-    deliveryAddressId: { type: mongoose.Schema.Types.ObjectId, ref: "Address", default: null },
-    deliveryLatitude: { type: Number, default: null },
-    deliveryLongitude: { type: Number, default: null },
-    distanceKm: { type: Number, default: null },
-    subtotal: { type: Number, default: null, min: 0 },
-    deliveryFee: { type: Number, default: 0, min: 0 },
     notes: { type: String, trim: true, maxlength: 300, default: "" },
     frequency: { type: String, enum: PLAN_FREQUENCIES, required: true },
     daysOfWeek: {

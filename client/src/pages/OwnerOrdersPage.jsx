@@ -177,8 +177,7 @@ export default function OwnerOrdersPage({ restaurant }) {
         </ul>
         <p className="text-xs text-stone-600">
           Total {CURRENCY}
-          {o.total}
-          {o.distanceKm != null ? ` (incl. ${CURRENCY}${o.deliveryFee} delivery · ${o.distanceKm} km)` : ''} ·{' '}
+          {o.total} ·{' '}
           {o.fulfillment === 'delivery'
             ? o.deliveryType === 'scheduled'
               ? `${o.scheduledDate} (${o.scheduledTimeSlot}) → ${o.deliveryAddress || "Chef's Chair"}`
