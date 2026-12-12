@@ -25,12 +25,6 @@ const restaurantSchema = new mongoose.Schema(
     slotDurationMinutes: { type: Number, default: 30, min: 15 },
     maxOrdersPerSlot: { type: Number, default: 5, min: 1 },
     cutoffMinutesBeforeSlot: { type: Number, default: 60, min: 0 },
-    // Delivery area (Delivery Address & Coordinates feature)
-    latitude: { type: Number, default: null, min: [-90, "Latitude must be between -90 and 90"], max: [90, "Latitude must be between -90 and 90"] },
-    longitude: { type: Number, default: null, min: [-180, "Longitude must be between -180 and 180"], max: [180, "Longitude must be between -180 and 180"] },
-    deliveryRadiusKm: { type: Number, default: 10, min: [0.1, "Delivery radius must be at least 0.1 km"] },
-    deliveryBaseFee: { type: Number, default: 30, min: [0, "Delivery base fee cannot be negative"] },
-    deliveryFeePerKm: { type: Number, default: 10, min: [0, "Delivery fee per km cannot be negative"] },
   },
   { timestamps: true }
 );

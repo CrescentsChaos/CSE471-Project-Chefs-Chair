@@ -4,14 +4,12 @@ const Reservation = require("../models/Reservation");
 const { ACTIVE_RESERVATION_STATUSES } = require("../models/Reservation");
 const Dish = require("../models/Dish");
 const Order = require("../models/Order");
-const Address = require("../models/Address");
 const { ORDER_STATUSES, FULFILLMENTS, DELIVERY_TYPES } = require("../models/Order");
 const RecurringOrderPlan = require("../models/RecurringOrderPlan");
 const { PLAN_FREQUENCIES } = require("../models/RecurringOrderPlan");
 const { asyncHandler, httpError, assertRestaurantOwner, assertEmail } = require("../utils/helpers");
 const { onOrderConfirmed, onRecurringSeriesStatusUpdated, attachQr } = require("../services/confirmations");
 const { issueQr } = require("../utils/qr");
-const { quoteDelivery, ensureRestaurantCoordinates } = require("../utils/geo");
 const { createNotification } = require("../services/notifications");
 const googleCalendarService = require("../services/googleCalendarService");
 
@@ -180,45 +178,6 @@ function matchRequestedSlot(slots, { slotStartTime, scheduledTimeSlot, timeSlot 
   });
 }
 
-// ---- Delivery Address & Coordinates ----
-// Delivery to a Chef's Chair seat and pickup have no address and no delivery fee.
-const NO_DELIVERY = {
-  fields: { deliveryAddress: "", deliveryAddressId: null, deliveryLatitude: null, deliveryLongitude: null, distanceKm: null },
-  fee: 0,
-};
-
-const roundMoney = (n) => Math.round(n * 100) / 100;
-
-// Delivery to an address needs one of the customer's saved addresses. Its stored coordinates are checked
-// against the restaurant's delivery radius, and the distance gives the delivery fee.
-async function resolveDeliveryAddress({ restaurant, customerId, addressId }) {
-  if (!addressId) {
-    throw httpError(400, "Choose one of your saved delivery addresses (or a Chef's Chair booking)");
-  }
-  const saved = await Address.findById(addressId);
-  if (!saved || String(saved.customerId) !== String(customerId)) {
-    throw httpError(404, "Delivery address not found");
-  }
-  await ensureRestaurantCoordinates(restaurant);
-  const quote = quoteDelivery(restaurant, saved.latitude, saved.longitude);
-  if (!quote.withinRadius) {
-    throw httpError(
-      400,
-      `This address is ${quote.distanceKm} km from ${restaurant.name}, outside its ${quote.radiusKm} km delivery radius`
-    );
-  }
-  return {
-    fields: {
-      deliveryAddress: saved.address,
-      deliveryAddressId: saved._id,
-      deliveryLatitude: saved.latitude,
-      deliveryLongitude: saved.longitude,
-      distanceKm: quote.distanceKm,
-    },
-    fee: quote.deliveryFee,
-  };
-}
-
 async function resolveAndPriceItems(restaurantId, items) {
   if (!Array.isArray(items) || items.length === 0) {
     throw httpError(400, "Add at least one dish to the order");
@@ -327,6 +286,9 @@ function buildRecurringDates({ startDate, endDate, occurrenceCount, weeksCount, 
 }
 
 // GET /api/orders/delivery-slots?restaurantId=...&date=YYYY-MM-DD   (public)
+const { price } = require("../services/rewards");
+const { Redemption } = require("../models/Rewards");
+
 exports.getDeliverySlots = asyncHandler(async (req, res) => {
   const { restaurantId, date } = req.query;
   if (!restaurantId || !date) {
@@ -407,7 +369,7 @@ exports.createOrder = asyncHandler(async (req, res) => {
     scheduledDate,
     scheduledTimeSlot,
     slotStartTime,
-    addressId,
+    deliveryAddress,
     reservationId,
     customerName,
     customerEmail,
@@ -453,10 +415,13 @@ exports.createOrder = asyncHandler(async (req, res) => {
     }
   }
 
-  // Delivering to a saved address: coordinates are checked against the delivery radius and give the fee
-  let delivery = NO_DELIVERY;
-  if (fulfillment === "delivery" && !reservation) {
-    delivery = await resolveDeliveryAddress({ restaurant, customerId: req.user.id, addressId });
+  const cleanAddress = deliveryAddress ? String(deliveryAddress).trim() : "";
+
+  if (fulfillment === "delivery" && deliveryType === "asap" && !reservation && !cleanAddress) {
+    throw httpError(
+      400,
+      "Choose a Chef's Chair booking or enter a delivery address for delivery"
+    );
   }
 
   let scheduleFields = {
@@ -471,6 +436,9 @@ exports.createOrder = asyncHandler(async (req, res) => {
   if (fulfillment === "delivery" && deliveryType === "scheduled") {
     if (!scheduledDate) {
       throw httpError(400, "scheduledDate is required for scheduled deliveries");
+    }
+    if (!cleanAddress && !reservation) {
+      throw httpError(400, "deliveryAddress is required for scheduled deliveries");
     }
     const slotsData = await buildDeliverySlots({ restaurant, date: scheduledDate });
     const chosenSlot = matchRequestedSlot(slotsData.slots, { slotStartTime, scheduledTimeSlot });
@@ -501,6 +469,9 @@ exports.createOrder = asyncHandler(async (req, res) => {
     };
   }
 
+  // Reward points & promo discount
+  const deal = await price(req.user.id, { restaurantId: restaurant._id, subtotal: total, ...req.body.rewards });
+
   const order = await Order.create({
     restaurant: restaurant._id,
     reservation: reservation ? reservation._id : null,
@@ -509,14 +480,13 @@ exports.createOrder = asyncHandler(async (req, res) => {
     customerEmail: email,
     customerPhone: customerPhone ? String(customerPhone).trim() : "",
     fulfillment,
-    ...delivery.fields,
+    deliveryAddress: cleanAddress,
     ...scheduleFields,
     items: orderItems,
-    subtotal: total,
-    deliveryFee: delivery.fee,
-    total: roundMoney(total + delivery.fee),
+    total: deal.total,
     notes: notes ? String(notes).trim() : "",
   });
+  await Redemption.create({ ...deal, order: order._id, customerId: order.customerId });
 
   res.status(201).json(order);
 });
@@ -526,7 +496,7 @@ exports.createRecurringOrder = asyncHandler(async (req, res) => {
   const {
     restaurantId,
     items,
-    addressId,
+    deliveryAddress,
     notes,
     frequency,
     daysOfWeek,
@@ -546,6 +516,10 @@ exports.createRecurringOrder = asyncHandler(async (req, res) => {
     throw httpError(400, "customerName is required");
   }
   const email = assertEmail(customerEmail);
+  const cleanAddress = deliveryAddress ? String(deliveryAddress).trim() : "";
+  if (!cleanAddress) {
+    throw httpError(400, "deliveryAddress is required for recurring deliveries");
+  }
 
   const restaurant = await Restaurant.findById(restaurantId);
   if (!restaurant) throw httpError(404, "Restaurant not found");
@@ -554,8 +528,6 @@ exports.createRecurringOrder = asyncHandler(async (req, res) => {
   }
 
   const { orderItems, total } = await resolveAndPriceItems(restaurant._id, items);
-  const delivery = await resolveDeliveryAddress({ restaurant, customerId: req.user.id, addressId });
-  const orderTotal = roundMoney(total + delivery.fee); // per delivery: dishes + delivery fee
   const { dates, allowedDays, finalEndDate } = buildRecurringDates({
     startDate,
     endDate,
@@ -583,10 +555,8 @@ exports.createRecurringOrder = asyncHandler(async (req, res) => {
     customerEmail: email,
     customerPhone: customerPhone ? String(customerPhone).trim() : "",
     items: orderItems,
-    subtotal: total,
-    deliveryFee: delivery.fee,
-    total: orderTotal,
-    ...delivery.fields,
+    total,
+    deliveryAddress: cleanAddress,
     notes: notes ? String(notes).trim() : "",
     frequency,
     daysOfWeek: allowedDays,
@@ -626,13 +596,11 @@ exports.createRecurringOrder = asyncHandler(async (req, res) => {
       scheduledTimeSlot: daySlot.label,
       slotStartTime: daySlot.slotStartTime,
       slotEndTime: daySlot.slotEndTime,
-      ...delivery.fields,
+      deliveryAddress: cleanAddress,
       cutoffAt: computeCutoffAt(date, daySlot.slotStartTime, dayData.cutoffMinutesBeforeSlot),
       recurringPlan: plan._id,
       items: orderItems,
-      subtotal: total,
-      deliveryFee: delivery.fee,
-      total: orderTotal,
+      total,
       notes: plan.notes,
       status: "Pending",
     });
@@ -724,18 +692,8 @@ exports.rescheduleOrder = asyncHandler(async (req, res) => {
     chosenSlot.slotStartTime,
     slotsData.cutoffMinutesBeforeSlot
   );
-  // Moving the delivery to another saved address: radius check, distance and fee are recalculated
-  if (req.body.addressId && !order.reservation) {
-    const delivery = await resolveDeliveryAddress({
-      restaurant,
-      customerId: order.customerId,
-      addressId: req.body.addressId,
-    });
-    const subtotal = order.subtotal ?? order.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
-    Object.assign(order, delivery.fields);
-    order.subtotal = subtotal;
-    order.deliveryFee = delivery.fee;
-    order.total = roundMoney(subtotal + delivery.fee);
+  if (req.body.deliveryAddress !== undefined) {
+    order.deliveryAddress = String(req.body.deliveryAddress).trim();
   }
 
   if (order.googleCalendarEventId || order.calendarSyncStatus === "synced" || order.status === "Confirmed") {
