@@ -9,7 +9,6 @@ import {
   rescheduleOrder,
 } from '../api/reservationApi';
 import QrCard from '../components/QrCard.jsx';
-import DeliveryAddressChooser from '../components/DeliveryAddressChooser.jsx';
 
 function getTodayLocal() {
   const now = new Date();
@@ -35,9 +34,7 @@ function RescheduleOrderModal({ order, onClose, onSaved }) {
   const [slotsData, setSlotsData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [selectedStart, setSelectedStart] = useState(order.slotStartTime || '');
-  const [addressId, setAddressId] = useState(order.deliveryAddressId || '');
-  const handleAddressChange = useCallback((id) => setAddressId(id), []);
-  const seatOrder = Boolean(order.reservation); // delivered to a Chef's Chair seat: no address
+  const [address, setAddress] = useState(order.deliveryAddress || '');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -67,14 +64,13 @@ function RescheduleOrderModal({ order, onClose, onSaved }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!selectedStart) return setError('Select a delivery time slot.');
-    if (!seatOrder && !addressId) return setError('Choose a delivery address inside the delivery area.');
     setSaving(true);
     setError('');
     try {
       await rescheduleOrder(order._id, {
         scheduledDate: date,
         slotStartTime: selectedStart,
-        addressId: seatOrder ? undefined : addressId,
+        deliveryAddress: address.trim(),
       });
       onSaved();
     } catch (err) {
@@ -142,9 +138,19 @@ function RescheduleOrderModal({ order, onClose, onSaved }) {
           </select>
         </div>
 
-        {!seatOrder && (
-          <DeliveryAddressChooser restaurantId={restaurantId} value={addressId} onChange={handleAddressChange} />
-        )}
+        <div>
+          <label className="mb-1 block text-xs font-medium text-stone-700" htmlFor="resched-addr">
+            Delivery Address
+          </label>
+          <input
+            id="resched-addr"
+            type="text"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            className="input"
+            required
+          />
+        </div>
 
         {error && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
@@ -347,12 +353,6 @@ export default function CustomerOrdersPage() {
                     </li>
                   ))}
                 </ul>
-                {o.fulfillment === 'delivery' && o.distanceKm != null && (
-                  <p className="text-xs text-stone-600">
-                    Delivery fee {CURRENCY}
-                    {o.deliveryFee} · {o.distanceKm} km from the restaurant
-                  </p>
-                )}
 
                 <p className="text-xs text-stone-600">
                   {o.fulfillment === 'delivery'

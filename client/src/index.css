@@ -396,25 +396,3 @@ textarea {
     height: 52px;
   }
 }
-
-/* ---- delivery address map (Leaflet) ---- */
-/* Tailwind's reset gives images max-width:100%, which breaks the map tiles */
-.leaflet-container img {
-  max-width: none !important;
-}
-
-.cc-pin {
-  background: transparent;
-  border: 0;
-}
-
-.cc-pin span {
-  display: block;
-  width: 28px;
-  height: 28px;
-  background: var(--wine);
-  border: 3px solid #fff;
-  border-radius: 50% 50% 50% 0;
-  transform: rotate(-45deg);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-}

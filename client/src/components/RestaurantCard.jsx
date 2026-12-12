@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import ReviewButton from "../reviews/ReviewButton.jsx";
+
 export default function RestaurantCard({
   restaurant: r,
   mode = "all",
@@ -32,6 +34,7 @@ export default function RestaurantCard({
         {!r.isCentral && r.cuisineType && <span className="chip">{r.cuisineType}</span>}
       </div>
 
+      <ReviewButton restaurantId={r._id} owner={mode === "owner"} />
       {r.description && <p className="desc">{r.description}</p>}
 
       <ul className="contact">

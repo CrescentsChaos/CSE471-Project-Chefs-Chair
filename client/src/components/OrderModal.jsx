@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CURRENCY } from '../constants';
 import {
   createOrder,
@@ -10,7 +10,6 @@ import {
   loadProfile,
   saveProfile,
 } from '../api/reservationApi';
-import DeliveryAddressChooser from './DeliveryAddressChooser.jsx';
 
 const WEEKDAYS = [
   { value: 0, label: 'Sun' },
@@ -56,6 +55,8 @@ function countMatchingDates({ startDate, endDate, frequency, daysOfWeek }) {
 
 // Review the cart and place an order with one partner restaurant.
 // Supports pickup, ASAP delivery (seat or address), Scheduled delivery, and Recurring delivery.
+import CheckoutRewards from '../rewards/CheckoutRewards';
+
 export default function OrderModal({
   restaurantId,
   restaurantName,
@@ -71,7 +72,7 @@ export default function OrderModal({
   const [fulfillment, setFulfillment] = useState('delivery');
   const [deliveryMode, setDeliveryMode] = useState('asap'); // 'asap' | 'scheduled' | 'recurring'
 
-  // ASAP seat reservation link (when chosen, there is no address and no delivery fee)
+  // ASAP seat reservation link (optional if deliveryAddress is entered)
   const [reservations, setReservations] = useState([]);
   const [reservationId, setReservationId] = useState('');
 
@@ -84,19 +85,14 @@ export default function OrderModal({
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [slotsError, setSlotsError] = useState('');
   const [selectedSlotStart, setSelectedSlotStart] = useState('');
-  // Saved delivery address + its distance / delivery fee for this restaurant (from DeliveryAddressChooser)
-  const [addressId, setAddressId] = useState('');
-  const [addressQuote, setAddressQuote] = useState(null);
-  const handleAddressChange = useCallback((id, quote) => {
-    setAddressId(id);
-    setAddressQuote(quote);
-  }, []);
+  const [deliveryAddress, setDeliveryAddress] = useState('');
 
   // Contact + Notes
   const [customerName, setCustomerName] = useState(profile.name);
   const [customerEmail, setCustomerEmail] = useState(profile.email);
   const [customerPhone, setCustomerPhone] = useState(profile.phone);
   const [notes, setNotes] = useState('');
+  const [rewards, setRewards] = useState({});
 
   // Google Calendar connection state
   const [calendarStatus, setCalendarStatus] = useState({ connected: false, email: '', oauthConfigured: false });
@@ -161,11 +157,6 @@ export default function OrderModal({
   }, [restaurantId, fulfillment, deliveryMode, scheduledDate]);
 
   const total = cart.reduce((sum, i) => sum + i.dish.price * i.quantity, 0);
-  // Delivery to a Chef's Chair seat and pickup have no address and no delivery fee
-  const seatDelivery = fulfillment === 'delivery' && deliveryMode === 'asap' && Boolean(reservationId);
-  const needsAddress = fulfillment === 'delivery' && !seatDelivery;
-  const deliveryFee = needsAddress && addressQuote?.withinRadius ? addressQuote.deliveryFee : 0;
-  const grandTotal = total + deliveryFee;
   const recurringPreviewCount = useMemo(
     () =>
       deliveryMode === 'recurring'
@@ -208,12 +199,12 @@ export default function OrderModal({
     }
 
     if (fulfillment === 'delivery') {
-      if (needsAddress) {
-        if (!addressId) return setError("Choose a saved delivery address (or add a new one), or deliver to your Chef's Chair seat.");
-        if (!addressQuote?.withinRadius) return setError("That address is outside this restaurant's delivery area.");
+      if (deliveryMode === 'asap' && !reservationId && !deliveryAddress.trim()) {
+        return setError("Choose a Chef's Chair booking or enter a delivery address.");
       }
-      if (deliveryMode !== 'asap' && !selectedSlotStart) {
-        return setError('Please select an available delivery time slot.');
+      if (deliveryMode !== 'asap') {
+        if (!deliveryAddress.trim()) return setError('Please enter a delivery address.');
+        if (!selectedSlotStart) return setError('Please select an available delivery time slot.');
       }
       if (deliveryMode === 'recurring' && recurringPreviewCount === 0) {
         return setError('No delivery dates match your recurring schedule range.');
@@ -240,7 +231,7 @@ export default function OrderModal({
       if (fulfillment === 'delivery' && deliveryMode === 'recurring') {
         const result = await createRecurringOrder({
           ...base,
-          addressId,
+          deliveryAddress: deliveryAddress.trim(),
           frequency,
           daysOfWeek: frequency === 'weekly_custom' ? daysOfWeek : undefined,
           slotStartTime: selectedSlotStart,
@@ -252,10 +243,11 @@ export default function OrderModal({
       } else {
         const order = await createOrder({
           ...base,
+          rewards,
           fulfillment,
           deliveryType: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? 'scheduled' : 'asap',
           reservationId: fulfillment === 'delivery' && deliveryMode === 'asap' && reservationId ? reservationId : undefined,
-          addressId: needsAddress ? addressId : undefined,
+          deliveryAddress: fulfillment === 'delivery' ? deliveryAddress.trim() : '',
           scheduledDate: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? scheduledDate : undefined,
           slotStartTime: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? selectedSlotStart : undefined,
         });
@@ -318,8 +310,7 @@ export default function OrderModal({
                   </h3>
                   <p className="mt-2 text-sm">
                     Total {CURRENCY}
-                    {placedResult.order.total}
-                    {placedResult.order.deliveryFee > 0 ? ` (includes ${CURRENCY}${placedResult.order.deliveryFee} delivery)` : ''}.{' '}
+                    {placedResult.order.total}.{' '}
                     {placedResult.order.deliveryType === 'scheduled'
                       ? `Scheduled for ${placedResult.order.scheduledDate} (${placedResult.order.scheduledTimeSlot}). Calendar sync triggers upon confirmation.`
                       : 'You get a QR code once the restaurant confirms it.'}
@@ -381,23 +372,18 @@ export default function OrderModal({
               {cart.length === 0 && (
                 <li className="px-3 py-4 text-center text-sm text-stone-500">Your order is empty.</li>
               )}
-              {needsAddress && addressQuote?.withinRadius && (
-                <li className="flex justify-between px-3 py-2 text-sm text-stone-700">
-                  <span>Delivery fee ({addressQuote.distanceKm} km)</span>
-                  <span>
-                    {CURRENCY}
-                    {deliveryFee}
-                  </span>
-                </li>
-              )}
               <li className="flex justify-between bg-stone-50 px-3 py-2 text-sm font-semibold">
                 <span>Total{deliveryMode === 'recurring' && fulfillment === 'delivery' ? ' (per delivery)' : ''}</span>
                 <span>
                   {CURRENCY}
-                  {grandTotal}
+                  {total}
                 </span>
               </li>
             </ul>
+
+            {!(fulfillment === 'delivery' && deliveryMode === 'recurring') && (
+              <CheckoutRewards restaurantId={cart[0]?.dish.restaurant} subtotal={total} value={rewards} onChange={setRewards} />
+            )}
 
             <fieldset className="space-y-2">
               <legend className="text-xs font-semibold uppercase tracking-wider text-stone-500">
@@ -453,7 +439,7 @@ export default function OrderModal({
                     {reservations.length > 0 && (
                       <div>
                         <label className="mb-1 block text-xs font-medium text-stone-700">
-                          Deliver to my Chef&apos;s Chair seat (no delivery fee)
+                          Deliver to active Chef&apos;s Chair seat (optional if address entered)
                         </label>
                         <select
                           value={reservationId}
@@ -471,13 +457,18 @@ export default function OrderModal({
                         </select>
                       </div>
                     )}
-                    {!reservationId && (
-                      <DeliveryAddressChooser
-                        restaurantId={restaurantId}
-                        value={addressId}
-                        onChange={handleAddressChange}
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-stone-700" htmlFor="asap-addr">
+                        Delivery Address {reservationId ? '(optional when delivering to seat)' : ''}
+                      </label>
+                      <input
+                        id="asap-addr"
+                        className="input"
+                        placeholder="House / Road / Area"
+                        value={deliveryAddress}
+                        onChange={(e) => setDeliveryAddress(e.target.value)}
                       />
-                    )}
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -612,11 +603,19 @@ export default function OrderModal({
                       </p>
                     )}
 
-                    <DeliveryAddressChooser
-                      restaurantId={restaurantId}
-                      value={addressId}
-                      onChange={handleAddressChange}
-                    />
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-stone-700" htmlFor="sched-addr">
+                        Delivery Address
+                      </label>
+                      <input
+                        id="sched-addr"
+                        className="input"
+                        placeholder="Apartment, Street, Area"
+                        value={deliveryAddress}
+                        onChange={(e) => setDeliveryAddress(e.target.value)}
+                        required
+                      />
+                    </div>
 
                     <div className="space-y-1.5 rounded-lg border border-stone-200 bg-white px-3 py-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -703,7 +702,7 @@ export default function OrderModal({
               </button>
               <button
                 type="submit"
-                disabled={submitting || cart.length === 0 || (needsAddress && !addressQuote?.withinRadius)}
+                disabled={submitting || cart.length === 0}
                 className="rounded-md bg-pine px-4 py-2 text-sm font-semibold text-white hover:bg-pine-dark disabled:opacity-50"
               >
                 {submitting
