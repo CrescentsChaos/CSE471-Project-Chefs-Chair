@@ -19,6 +19,8 @@ app.get("/api/venue", reservationController.getVenueConfig);
 app.use("/api/reservations", require("./routes/reservationRoutes"));
 app.use("/api/waitlist", require("./routes/waitlistRoutes"));
 app.use("/api/notifications", require("./routes/notificationRoutes"));
+app.use("/api/addresses", require("./routes/addressRoutes")); // Delivery Address & Coordinates feature
+app.use("/api/geo", require("./routes/geoRoutes")); // free geocoding (OpenStreetMap Nominatim) proxy
 app.use("/api/orders", require("./routes/orderRoutes"));
 app.use("/api/calendar", require("./routes/calendarRoutes"));
 app.use("/api/qr", require("./routes/qrRoutes"));

@@ -165,3 +165,15 @@ export const fetchCalendarAuthUrl = (email = '') =>
 
 // Staff: verify a scanned QR code (checks in a reservation / confirms an order handover)
 export const verifyQr = (code) => request('/qr/verify', { method: 'POST', body: { code }, as: 'owner' });
+
+// Delivery addresses (customer) + free geocoding (OpenStreetMap Nominatim, through the server)
+export const geoSearch = (q) => request(`/geo/search?q=${encodeURIComponent(q)}`);
+export const geoReverse = (lat, lng) => request(`/geo/reverse?lat=${lat}&lng=${lng}`);
+export const fetchMyAddresses = () => request('/addresses');
+export const createAddress = (payload) => request('/addresses', { method: 'POST', body: payload });
+export const updateAddress = (id, payload) => request(`/addresses/${id}`, { method: 'PUT', body: payload });
+export const deleteAddress = (id) => request(`/addresses/${id}`, { method: 'DELETE' });
+export const setDefaultAddress = (id) => request(`/addresses/${id}/default`, { method: 'PATCH' });
+// distance, delivery-radius check and delivery fee of every saved address for one restaurant
+export const fetchDeliveryQuotes = (restaurantId) =>
+  request(`/addresses/quote?restaurantId=${encodeURIComponent(restaurantId)}`);

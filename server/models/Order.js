@@ -40,6 +40,12 @@ const orderSchema = new mongoose.Schema(
     slotStartTime: { type: String, default: null },
     slotEndTime: { type: String, default: null },
     deliveryAddress: { type: String, trim: true, default: "" },
+    deliveryAddressId: { type: mongoose.Schema.Types.ObjectId, ref: "Address", default: null }, // saved address it was placed with
+    deliveryLatitude: { type: Number, default: null },
+    deliveryLongitude: { type: Number, default: null },
+    distanceKm: { type: Number, default: null }, // restaurant -> delivery address (straight line)
+    subtotal: { type: Number, default: null, min: 0 }, // dishes only; total = subtotal + deliveryFee
+    deliveryFee: { type: Number, default: 0, min: 0 },
     cutoffAt: { type: Date, default: null },
     recurringPlan: { type: mongoose.Schema.Types.ObjectId, ref: "RecurringOrderPlan", default: null, index: true },
     googleCalendarEventId: { type: String, default: null },

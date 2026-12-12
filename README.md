@@ -76,3 +76,34 @@ rain >= 30% or wind >= 30 km/h or extreme temperature = **caution**.
 
 **Weather location:** Chef's Table uses `WEATHER_CITY` (default `Dhaka,BD`) from `server/.env`, or exact `WEATHER_LAT` / `WEATHER_LON` if you set them.
 Other restaurants use their address only when the map finds a place whose name appears in that address; otherwise `WEATHER_CITY` is used.
+
+## Delivery Address & Coordinates (free external API)
+
+Uses the free **OpenStreetMap Nominatim** geocoding API (no key) for address auto-complete and pin lookups, and **Leaflet + OpenStreetMap tiles** for the map.
+
+- **My Addresses** (Home page / menu page): customers save up to 10 delivery addresses, edit or delete them, and set one **default**
+  (the first address is the default automatically; deleting the default promotes the newest remaining one).
+- **Adding an address**: type in the box and pick an auto-complete suggestion, **or** click the map and drag the pin. Either way the
+  latitude / longitude are stored with the address. The address text stays editable (e.g. to add a flat number).
+- **Ordering**: delivery (ASAP, scheduled and recurring) uses a saved address. Each address shows its distance from the restaurant and the
+  delivery fee; addresses **outside the restaurant's delivery radius cannot be chosen**, and the server re-checks this on every order and reschedule.
+  Delivering to a Chef's Chair seat, and pickup, have no address and no fee.
+- **Fee**: `base fee + fee per km x distance`, rounded to a whole amount. Distance is the straight-line (great-circle) distance in km.
+  The order stores the address snapshot, coordinates, `distanceKm`, `subtotal`, `deliveryFee` and `total` (= subtotal + fee).
+- **Owner setup**: in *Add / Edit restaurant -> Delivery area*: latitude, longitude ("Find on map from address" fills them), delivery radius (default 10 km),
+  base fee (default 30) and fee per km (default 10). If the coordinates are left empty, the restaurant's address is looked up when it is saved
+  (and again at the first delivery order). Restaurants created before this feature get their coordinates that way, or set them by hand.
+
+| Where | File |
+| --- | --- |
+| Geocoding API calls (throttled to 1 request/s, cached) | `server/services/geocoding.js` |
+| Distance, radius check, fee | `server/utils/geo.js` |
+| Address model / controller / routes | `server/models/Address.js`, `server/controllers/addressController.js`, `server/routes/addressRoutes.js` (`/api/addresses`) |
+| Geocoding proxy for the browser | `server/routes/geoRoutes.js` (`/api/geo/search`, `/api/geo/reverse`) |
+| Order checks and fee | `server/controllers/orderController.js` (`resolveDeliveryAddress`) |
+| Add / edit address + map | `client/src/components/AddressFormModal.jsx` |
+| Address picker with distance and fee | `client/src/components/DeliveryAddressChooser.jsx` (used in `OrderModal` and the reschedule dialog) |
+| My Addresses page | `client/src/pages/CustomerAddressesPage.jsx` |
+
+Optional `server/.env` settings: `GEO_COUNTRY_CODES` (default `bd`; set it empty to search worldwide), `GEO_USER_AGENT` (put your contact
+email in it, as the Nominatim usage policy asks), `GEO_API_URL`. Run `npm install` in `client/` again (new dependency: `leaflet`).

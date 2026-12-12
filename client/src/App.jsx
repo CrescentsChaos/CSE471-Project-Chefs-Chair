@@ -8,6 +8,7 @@ import OwnerMenuPage from "./pages/OwnerMenuPage.jsx";
 import CustomerReservationsPage from "./pages/CustomerReservationsPage.jsx";
 import OwnerReservationsPage from "./pages/OwnerReservationsPage.jsx";
 import CustomerOrdersPage from "./pages/CustomerOrdersPage.jsx";
+import CustomerAddressesPage from "./pages/CustomerAddressesPage.jsx"; // Delivery Address & Coordinates feature
 import OwnerOrdersPage from "./pages/OwnerOrdersPage.jsx";
 import ScanPage from "./pages/ScanPage.jsx";
 import WeatherPage from "./weather/WeatherPage.jsx"; // Weather feature
@@ -24,7 +25,7 @@ export default function App() {
   // Active sub-page views:
   // null -> dashboard
   // { type: 'menu', restaurant, mode: 'customer' | 'owner' }
-  // { type: 'my-reservations' } | { type: 'my-orders' }
+  // { type: 'my-reservations' } | { type: 'my-orders' } | { type: 'my-addresses' }
   // { type: 'owner-reservations' }              (global Chef's Chair tables & reservations)
   // { type: 'owner-orders', restaurant }        (partner restaurant orders)
   // { type: 'scan' }                            (staff QR scanner)
@@ -85,6 +86,7 @@ export default function App() {
   const openOwnerReservations = () => setActiveView({ type: "owner-reservations" });
   const openReserveModal = () => setReserveModalOpen(true);
   const openMyOrders = () => setActiveView({ type: "my-orders" });
+  const openMyAddresses = () => setActiveView({ type: "my-addresses" });
   const openScan = () => setActiveView({ type: "scan" });
   const openWeather = () => central && setActiveView({ type: "weather", restaurant: central });
 
@@ -95,6 +97,7 @@ export default function App() {
     if (v.type === "my-reservations") return "Chef's Chair · My Reservations";
     if (v.type === "owner-reservations") return "Chef's Chair · Tables & Reservations";
     if (v.type === "my-orders") return "My Orders";
+    if (v.type === "my-addresses") return "My Delivery Addresses";
     if (v.type === "scan") return "Scan QR";
     if (v.type === "weather") return "Rooftop Weather";
     return v.restaurant.name;
@@ -150,6 +153,12 @@ export default function App() {
                       className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-stone-700 transition hover:bg-stone-100"
                     >
                       My Orders
+                    </button>
+                    <button
+                      onClick={openMyAddresses}
+                      className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-stone-700 transition hover:bg-stone-100"
+                    >
+                      My Addresses
                     </button>
                   </>
                 )}
@@ -242,6 +251,7 @@ export default function App() {
             <OwnerReservationsPage weatherRestaurantId={central?._id || null} />
           )}
           {activeView.type === "my-orders" && <CustomerOrdersPage />}
+          {activeView.type === "my-addresses" && <CustomerAddressesPage />}
           {activeView.type === "owner-orders" && <OwnerOrdersPage restaurant={activeView.restaurant} />}
           {activeView.type === "scan" && <ScanPage />}
           {activeView.type === "weather" && (
@@ -310,6 +320,9 @@ export default function App() {
               </button>
               <button className="btn" onClick={openMyOrders}>
                 My Orders
+              </button>
+              <button className="btn" onClick={openMyAddresses}>
+                My Addresses
               </button>
               {central && (
                 <button className="btn" onClick={openWeather}>

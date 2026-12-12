@@ -1,8 +1,37 @@
 const express = require("express");
 const Restaurant = require("../models/Restaurant");
 const { asyncHandler, httpError } = require("../utils/helpers");
+const geocoding = require("../services/geocoding");
+const { validCoords } = require("../utils/geo");
 
 const router = express.Router();
+
+// Delivery area fields come from a form as text: "" -> null for the coordinates, numbers for the rest.
+// Only fields that were actually sent are touched.
+function cleanDeliveryFields(payload) {
+  for (const key of ["latitude", "longitude"]) {
+    if (!(key in payload)) continue;
+    payload[key] = payload[key] === "" || payload[key] === null ? null : Number(payload[key]);
+  }
+  for (const key of ["deliveryRadiusKm", "deliveryBaseFee", "deliveryFeePerKm"]) {
+    if (!(key in payload)) continue;
+    if (payload[key] === "" || payload[key] === null) delete payload[key]; // keep the default / current value
+    else payload[key] = Number(payload[key]);
+  }
+  // both coordinates or none
+  const hasLat = payload.latitude !== undefined && payload.latitude !== null;
+  const hasLng = payload.longitude !== undefined && payload.longitude !== null;
+  if (hasLat !== hasLng) throw httpError(400, "Enter both latitude and longitude (or leave both empty)");
+  if (hasLat && !validCoords(payload.latitude, payload.longitude)) {
+    throw httpError(400, "Latitude must be between -90 and 90 and longitude between -180 and 180");
+  }
+}
+
+// Best effort: find the map position of the restaurant's address (never blocks saving)
+async function geocodeLocation(location) {
+  const found = await geocoding.search(location, 1).catch(() => []);
+  return found[0] || null;
+}
 
 // List all
 router.get(
@@ -18,6 +47,11 @@ router.post(
   asyncHandler(async (req, res) => {
     const payload = { ...req.body };
     delete payload.isCentral; // Central venue record is managed by the server
+    cleanDeliveryFields(payload);
+    if ((payload.latitude === undefined || payload.latitude === null) && payload.location) {
+      const found = await geocodeLocation(payload.location);
+      if (found) Object.assign(payload, { latitude: found.latitude, longitude: found.longitude });
+    }
     res.status(201).json(await Restaurant.create(payload));
   })
 );
@@ -28,6 +62,21 @@ router.put(
   asyncHandler(async (req, res) => {
     const payload = { ...req.body };
     delete payload.isCentral;
+    const existing = await Restaurant.findById(req.params.id);
+    if (!existing) throw httpError(404, "Restaurant not found");
+    cleanDeliveryFields(payload);
+    if (!existing.isCentral) {
+      const newLat = payload.latitude !== undefined ? payload.latitude : existing.latitude;
+      const newLng = payload.longitude !== undefined ? payload.longitude : existing.longitude;
+      const location = payload.location !== undefined ? String(payload.location).trim() : existing.location;
+      // no coordinates yet, or the address text changed while the owner kept the old coordinates: look the address up
+      const locationChanged = location !== existing.location;
+      const coordsUntouched = newLat === existing.latitude && newLng === existing.longitude;
+      if (location && (newLat === null || newLat === undefined || (locationChanged && coordsUntouched))) {
+        const found = await geocodeLocation(location);
+        if (found) Object.assign(payload, { latitude: found.latitude, longitude: found.longitude });
+      }
+    }
     const updated = await Restaurant.findByIdAndUpdate(req.params.id, payload, {
       new: true,
       runValidators: true,
