@@ -9,7 +9,12 @@ const { ORDER_STATUSES, FULFILLMENTS, DELIVERY_TYPES } = require("../models/Orde
 const RecurringOrderPlan = require("../models/RecurringOrderPlan");
 const { PLAN_FREQUENCIES } = require("../models/RecurringOrderPlan");
 const { asyncHandler, httpError, assertRestaurantOwner, assertEmail } = require("../utils/helpers");
-const { onOrderConfirmed, onRecurringSeriesStatusUpdated, attachQr } = require("../services/confirmations");
+const {
+  onOrderConfirmed,
+  onOrderStatusUpdated,
+  onRecurringSeriesStatusUpdated,
+  attachQr,
+} = require("../services/confirmations");
 const { issueQr } = require("../utils/qr");
 const { quoteDelivery, ensureRestaurantCoordinates } = require("../utils/geo");
 const { createNotification } = require("../services/notifications");
@@ -17,6 +22,13 @@ const googleCalendarService = require("../services/googleCalendarService");
 
 const MAX_QTY_PER_DISH = 20;
 const MAX_RECURRING_OCCURRENCES = 30;
+const ACTIVE_SCHEDULE_SLOT_STATUSES = [
+  "Pending",
+  "Confirmed",
+  "Preparing",
+  "Ready",
+  "Out for Delivery",
+];
 const DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -112,7 +124,7 @@ async function buildDeliverySlots({ restaurant, date, excludeOrderId = null }) {
     restaurant: restaurant._id,
     deliveryType: "scheduled",
     scheduledDate: date,
-    status: { $in: ["Pending", "Confirmed"] },
+    status: { $in: ACTIVE_SCHEDULE_SLOT_STATUSES },
   };
   if (excludeOrderId) {
     activeQuery._id = { $ne: excludeOrderId };
@@ -225,6 +237,7 @@ async function resolveAndPriceItems(restaurantId, items) {
   }
 
   const quantities = new Map();
+  const instructions = new Map();
   for (const item of items) {
     const qty = Number(item.quantity);
     if (!item.dishId || !Number.isInteger(qty) || qty < 1) {
@@ -232,6 +245,12 @@ async function resolveAndPriceItems(restaurantId, items) {
     }
     const id = String(item.dishId);
     quantities.set(id, (quantities.get(id) || 0) + qty);
+    const note = typeof item.specialInstructions === "string" ? item.specialInstructions.trim() : "";
+    if (note) {
+      const prev = instructions.get(id);
+      const merged = prev && prev !== note ? `${prev}; ${note}` : note;
+      instructions.set(id, merged.slice(0, 200));
+    }
   }
   for (const qty of quantities.values()) {
     if (qty > MAX_QTY_PER_DISH) {
@@ -253,10 +272,30 @@ async function resolveAndPriceItems(restaurantId, items) {
     name: d.name,
     price: d.price,
     quantity: quantities.get(String(d._id)),
+    specialInstructions: instructions.get(String(d._id)) || "",
   }));
   const total = Math.round(orderItems.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100;
 
   return { orderItems, total };
+}
+
+async function resolveOptionalReservation(reservationId, customerId) {
+  if (!reservationId) return null;
+  const reservation = await Reservation.findById(reservationId);
+  if (!reservation) throw httpError(404, "Reservation not found");
+  if (String(reservation.customerId) !== String(customerId)) {
+    throw httpError(403, "That reservation is not yours");
+  }
+  if (!ACTIVE_RESERVATION_STATUSES.includes(reservation.status)) {
+    throw httpError(
+      400,
+      `That reservation is ${reservation.status}, so food cannot be linked to it`
+    );
+  }
+  if (new Date(`${reservation.date}T${reservation.endTime}:00`).getTime() <= Date.now()) {
+    throw httpError(400, "That reservation has already ended");
+  }
+  return reservation;
 }
 
 function addDaysToDateStr(dateStr, days) {
@@ -435,23 +474,7 @@ exports.createOrder = asyncHandler(async (req, res) => {
 
   const { orderItems, total } = await resolveAndPriceItems(restaurant._id, items);
 
-  let reservation = null;
-  if (reservationId) {
-    reservation = await Reservation.findById(reservationId);
-    if (!reservation) throw httpError(404, "Reservation not found");
-    if (String(reservation.customerId) !== String(req.user.id)) {
-      throw httpError(403, "That reservation is not yours");
-    }
-    if (!ACTIVE_RESERVATION_STATUSES.includes(reservation.status)) {
-      throw httpError(
-        400,
-        `That reservation is ${reservation.status}, so food cannot be delivered to it`
-      );
-    }
-    if (new Date(`${reservation.date}T${reservation.endTime}:00`).getTime() <= Date.now()) {
-      throw httpError(400, "That reservation has already ended");
-    }
-  }
+  const reservation = await resolveOptionalReservation(reservationId, req.user.id);
 
   // Delivering to a saved address: coordinates are checked against the delivery radius and give the fee
   let delivery = NO_DELIVERY;
@@ -460,7 +483,7 @@ exports.createOrder = asyncHandler(async (req, res) => {
   }
 
   let scheduleFields = {
-    deliveryType: fulfillment === "pickup" ? "asap" : deliveryType,
+    deliveryType: fulfillment === "delivery" ? deliveryType : "asap",
     scheduledDate: null,
     scheduledTimeSlot: null,
     slotStartTime: null,
@@ -814,6 +837,166 @@ exports.updateRecurringPlanStatus = asyncHandler(async (req, res) => {
   res.json({ plan, updatedCount: updatedOrders.length, orders: updatedOrders });
 });
 
+// PATCH /api/orders/:id   and   PUT /api/orders/:id   (customer edits a Pending order)
+exports.updateOrder = asyncHandler(async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  if (!order) throw httpError(404, "Order not found");
+  if (String(order.customerId) !== String(req.user.id)) {
+    throw httpError(403, "You can only edit your own orders");
+  }
+  if (order.status !== "Pending") {
+    throw httpError(400, "Order can no longer be edited once accepted by the restaurant.");
+  }
+  if (order.deliveryType === "scheduled" && order.cutoffAt && new Date() > order.cutoffAt) {
+    throw httpError(400, "Cutoff time has passed; this delivery can no longer be edited.");
+  }
+
+  const restaurant = await Restaurant.findById(order.restaurant);
+  if (!restaurant) throw httpError(404, "Restaurant not found");
+
+  const nextFulfillment =
+    req.body.fulfillment !== undefined ? req.body.fulfillment : order.fulfillment;
+  if (!FULFILLMENTS.includes(nextFulfillment)) {
+    throw httpError(400, `fulfillment must be one of: ${FULFILLMENTS.join(", ")}`);
+  }
+
+  const nextDeliveryType =
+    nextFulfillment === "delivery"
+      ? req.body.deliveryType !== undefined
+        ? req.body.deliveryType
+        : order.deliveryType
+      : "asap";
+  if (!DELIVERY_TYPES.includes(nextDeliveryType)) {
+    throw httpError(400, `deliveryType must be one of: ${DELIVERY_TYPES.join(", ")}`);
+  }
+
+  let nextItems = order.items;
+  let nextSubtotal =
+    order.subtotal ??
+    Math.round(order.items.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100;
+  if (req.body.items !== undefined) {
+    const priced = await resolveAndPriceItems(restaurant._id, req.body.items);
+    nextItems = priced.orderItems;
+    nextSubtotal = priced.total;
+  }
+
+  const nextReservationId =
+    req.body.reservationId !== undefined ? req.body.reservationId || null : order.reservation;
+  const reservation = await resolveOptionalReservation(nextReservationId, req.user.id);
+
+  let nextDelivery = {
+    fee: order.deliveryFee || 0,
+    fields: {
+      addressId: order.addressId || null,
+      deliveryAddress: order.deliveryAddress || "",
+      deliveryLatitude: order.deliveryLatitude ?? null,
+      deliveryLongitude: order.deliveryLongitude ?? null,
+      distanceKm: order.distanceKm ?? null,
+    },
+  };
+
+  if (nextFulfillment !== "delivery" || reservation) {
+    nextDelivery = NO_DELIVERY;
+  } else {
+    const targetAddressId =
+      req.body.addressId !== undefined ? req.body.addressId : order.addressId;
+    const needsAddressLookup =
+      req.body.addressId !== undefined ||
+      order.fulfillment !== "delivery" ||
+      Boolean(order.reservation && !reservation);
+    if (needsAddressLookup || (!order.deliveryAddress && targetAddressId)) {
+      nextDelivery = await resolveDeliveryAddress({
+        restaurant,
+        customerId: req.user.id,
+        addressId: targetAddressId,
+      });
+    } else if (req.body.deliveryAddress !== undefined && !targetAddressId) {
+      nextDelivery = {
+        ...nextDelivery,
+        fields: {
+          ...nextDelivery.fields,
+          deliveryAddress: String(req.body.deliveryAddress || "").trim(),
+        },
+      };
+    }
+  }
+
+  if (nextFulfillment === "delivery" && nextDeliveryType === "scheduled") {
+    const nextDate = req.body.scheduledDate || order.scheduledDate;
+    const slotChanged =
+      req.body.scheduledDate !== undefined ||
+      req.body.slotStartTime !== undefined ||
+      req.body.scheduledTimeSlot !== undefined ||
+      order.deliveryType !== "scheduled";
+    if (slotChanged) {
+      if (!nextDate) {
+        throw httpError(400, "scheduledDate is required for scheduled deliveries");
+      }
+      const slotsData = await buildDeliverySlots({
+        restaurant,
+        date: nextDate,
+        excludeOrderId: order._id,
+      });
+      const chosenSlot = matchRequestedSlot(slotsData.slots, {
+        slotStartTime: req.body.slotStartTime ?? order.slotStartTime,
+        scheduledTimeSlot: req.body.scheduledTimeSlot ?? order.scheduledTimeSlot,
+      });
+      if (!chosenSlot) {
+        throw httpError(400, "Selected delivery time slot does not match restaurant schedule");
+      }
+      if (chosenSlot.isPastOrTooSoon) {
+        throw httpError(
+          400,
+          `Selected slot must be at least ${slotsData.prepTimeMinutes} minutes from now`
+        );
+      }
+      if (chosenSlot.isFull) {
+        throw httpError(409, `Delivery slot ${chosenSlot.label} is full`);
+      }
+      order.deliveryType = "scheduled";
+      order.scheduledDate = nextDate;
+      order.scheduledTimeSlot = chosenSlot.label;
+      order.slotStartTime = chosenSlot.slotStartTime;
+      order.slotEndTime = chosenSlot.slotEndTime;
+      order.cutoffAt = computeCutoffAt(
+        nextDate,
+        chosenSlot.slotStartTime,
+        slotsData.cutoffMinutesBeforeSlot
+      );
+    }
+  } else {
+    order.deliveryType = "asap";
+    order.scheduledDate = null;
+    order.scheduledTimeSlot = null;
+    order.slotStartTime = null;
+    order.slotEndTime = null;
+    order.cutoffAt = null;
+  }
+
+  order.fulfillment = nextFulfillment;
+  order.reservation = reservation ? reservation._id : null;
+  order.items = nextItems;
+  order.subtotal = nextSubtotal;
+  order.deliveryFee = nextDelivery.fee;
+  order.total = roundMoney(nextSubtotal + nextDelivery.fee);
+  Object.assign(order, nextDelivery.fields);
+
+  if (req.body.notes !== undefined) {
+    order.notes = String(req.body.notes || "").trim().slice(0, 300);
+  }
+  if (req.body.customerPhone !== undefined) {
+    order.customerPhone = String(req.body.customerPhone || "").trim();
+  }
+
+  await order.save();
+  await order.populate([
+    { path: "restaurant", select: "name location" },
+    { path: "reservation", select: "date timeSlot startTime endTime tableNumber tableLabel" },
+  ]);
+
+  res.json(order);
+});
+
 // PATCH /api/orders/:id/cancel   (customer)
 exports.cancelOrder = asyncHandler(async (req, res) => {
   const order = await Order.findById(req.params.id);
@@ -822,15 +1005,11 @@ exports.cancelOrder = asyncHandler(async (req, res) => {
     throw httpError(403, "You can only cancel your own orders");
   }
 
-  if (order.deliveryType === "scheduled") {
-    if (!["Pending", "Confirmed"].includes(order.status)) {
-      throw httpError(400, `Cannot cancel an order that is ${order.status}`);
-    }
-    if (order.cutoffAt && new Date() > order.cutoffAt) {
-      throw httpError(400, "Cutoff time has passed; this delivery can no longer be cancelled.");
-    }
-  } else if (order.status !== "Pending") {
-    throw httpError(400, `Cannot cancel an order that is ${order.status}`);
+  if (order.status !== "Pending") {
+    throw httpError(400, `Order can no longer be cancelled because it is ${order.status}`);
+  }
+  if (order.deliveryType === "scheduled" && order.cutoffAt && new Date() > order.cutoffAt) {
+    throw httpError(400, "Cutoff time has passed; this delivery can no longer be cancelled.");
   }
 
   if (order.googleCalendarEventId) {
@@ -946,7 +1125,7 @@ exports.getRestaurantScheduleQueue = asyncHandler(async (req, res) => {
     Order.find({
       restaurant: restaurant._id,
       deliveryType: { $ne: "scheduled" },
-      status: { $in: ["Pending", "Confirmed"] },
+      status: { $in: ["Pending", "Confirmed", "Preparing", "Ready", "Out for Delivery"] },
     })
       .populate("reservation", "date timeSlot tableNumber tableLabel")
       .sort({ createdAt: -1 })
@@ -982,7 +1161,7 @@ exports.getRestaurantScheduleQueue = asyncHandler(async (req, res) => {
         label: o.scheduledTimeSlot || key,
         slotStartTime: key,
         slotEndTime: o.slotEndTime || "",
-        bookedCount: ["Pending", "Confirmed"].includes(o.status) ? 1 : 0,
+        bookedCount: ACTIVE_SCHEDULE_SLOT_STATUSES.includes(o.status) ? 1 : 0,
         maxOrdersPerSlot: slotsData.maxOrdersPerSlot,
         orders: [],
       });
@@ -1007,6 +1186,17 @@ exports.getRestaurantScheduleQueue = asyncHandler(async (req, res) => {
   });
 });
 
+const OWNER_TRANSITIONS = {
+  Confirmed: ["Pending"],
+  Preparing: ["Confirmed"],
+  Ready: ["Confirmed", "Preparing"],
+  "Out for Delivery": ["Confirmed", "Preparing", "Ready"],
+  Delivered: ["Confirmed", "Preparing", "Ready", "Out for Delivery"],
+  Completed: ["Pending", "Confirmed", "Preparing", "Ready", "Out for Delivery", "Delivered"],
+  Declined: ["Pending", "Confirmed"],
+  Cancelled: ["Pending", "Confirmed", "Preparing", "Ready", "Out for Delivery"],
+};
+
 // PATCH /api/orders/:id/status   (owner/admin)
 exports.updateOrderStatus = asyncHandler(async (req, res) => {
   const { status } = req.body;
@@ -1014,25 +1204,13 @@ exports.updateOrderStatus = asyncHandler(async (req, res) => {
   if (!order) throw httpError(404, "Order not found");
   const restaurant = await assertRestaurantOwner(order.restaurant, req.user);
 
-  const allowed =
-    order.deliveryType === "scheduled"
-      ? ["Confirmed", "Declined", "Completed"]
-      : ["Confirmed", "Declined"];
-  if (!allowed.includes(status)) {
-    throw httpError(400, `status must be one of: ${allowed.join(", ")}`);
+  const allowedFrom = OWNER_TRANSITIONS[status];
+  if (!allowedFrom) {
+    throw httpError(400, `status must be one of: ${Object.keys(OWNER_TRANSITIONS).join(", ")}`);
   }
 
-  if (status === "Completed") {
-    if (!["Pending", "Confirmed"].includes(order.status)) {
-      throw httpError(400, `Cannot mark a ${order.status} order as Completed`);
-    }
-    order.status = "Completed";
-    await order.save();
-    return res.json(order);
-  }
-
-  if (order.status !== "Pending" && !(status === "Declined" && order.status === "Confirmed")) {
-    throw httpError(400, `Only pending orders can be updated (this one is ${order.status})`);
+  if (!allowedFrom.includes(order.status)) {
+    throw httpError(400, `Cannot transition order from ${order.status} to ${status}`);
   }
 
   order.status = status;
@@ -1042,7 +1220,7 @@ exports.updateOrderStatus = asyncHandler(async (req, res) => {
     order.googleCalendarEventId = syncResult.googleCalendarEventId;
     order.googleCalendarHtmlLink = syncResult.googleCalendarHtmlLink;
     order.calendarSyncStatus = syncResult.calendarSyncStatus;
-  } else if (status === "Declined" && order.googleCalendarEventId) {
+  } else if (["Declined", "Cancelled"].includes(status) && order.googleCalendarEventId) {
     await googleCalendarService.deleteDeliveryCalendarEvent(order);
     order.googleCalendarEventId = null;
     order.googleCalendarHtmlLink = null;
@@ -1054,12 +1232,9 @@ exports.updateOrderStatus = asyncHandler(async (req, res) => {
   if (status === "Confirmed") {
     await onOrderConfirmed(order).catch((err) => console.error("Order QR/email failed:", err.message));
   } else {
-    await createNotification(order.customerId, {
-      type: "order-declined",
-      title: "Order declined",
-      message: `${restaurant.name} could not accept your order.`,
-      data: { orderId: String(order._id) },
-    }).catch((err) => console.error("Notification failed:", err.message));
+    await onOrderStatusUpdated(order, status).catch((err) =>
+      console.error("Order status notification failed:", err.message)
+    );
   }
 
   res.json(order);

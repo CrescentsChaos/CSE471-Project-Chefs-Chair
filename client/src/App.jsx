@@ -3,6 +3,8 @@ import * as api from "./api";
 import RestaurantCard from "./components/RestaurantCard.jsx";
 import RestaurantForm from "./components/RestaurantForm.jsx";
 import TableReservationModal from "./components/TableReservationModal.jsx";
+import CartDrawer from "./components/CartDrawer.jsx";
+import OrderModal from "./components/OrderModal.jsx";
 import CustomerMenuPage from "./pages/CustomerMenuPage.jsx";
 import OwnerMenuPage from "./pages/OwnerMenuPage.jsx";
 import CustomerReservationsPage from "./pages/CustomerReservationsPage.jsx";
@@ -14,6 +16,15 @@ import ScanPage from "./pages/ScanPage.jsx";
 import WeatherPage from "./weather/WeatherPage.jsx"; // Weather feature
 import NotificationBell from "./components/NotificationBell.jsx";
 import { BRAND } from "./constants";
+import {
+  CART_EVENT,
+  clearCart,
+  getCartCount,
+  loadCart,
+  setCartItemInstructions,
+  setCartItemQuantity,
+  upsertCartItem,
+} from "./utils/cartStorage";
 
 export default function App() {
   const [restaurants, setRestaurants] = useState([]);
@@ -34,6 +45,9 @@ export default function App() {
     window.location.hash === "#scan" ? { type: "scan" } : null
   );
   const [reserveModalOpen, setReserveModalOpen] = useState(false);
+  const [cart, setCart] = useState(() => loadCart());
+  const [cartOpen, setCartOpen] = useState(false);
+  const [globalCheckoutOpen, setGlobalCheckoutOpen] = useState(false);
   const [calendarBanner, setCalendarBanner] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const cal = params.get("calendar");
@@ -58,6 +72,14 @@ export default function App() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    const syncCart = (e) => setCart(e.detail || loadCart());
+    window.addEventListener(CART_EVENT, syncCart);
+    return () => window.removeEventListener(CART_EVENT, syncCart);
+  }, []);
+
+  const cartCount = getCartCount(cart);
 
   const handleSave = async (data) => {
     if (data._id) {
@@ -160,6 +182,12 @@ export default function App() {
                     >
                       My Addresses
                     </button>
+                    <button
+                      onClick={() => setCartOpen(true)}
+                      className="rounded-md border border-pine bg-pine-soft px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-pine-dark transition hover:bg-pine hover:text-white"
+                    >
+                      Cart ({cartCount})
+                    </button>
                   </>
                 )}
                 {activeView.mode === "owner" && (
@@ -230,6 +258,15 @@ export default function App() {
               </button>
             )}
 
+            {["my-reservations", "my-orders", "my-addresses", "weather"].includes(activeView.type) && (
+              <button
+                onClick={() => setCartOpen(true)}
+                className="rounded-md border border-pine bg-pine-soft px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-pine-dark transition hover:bg-pine hover:text-white"
+              >
+                Cart ({cartCount})
+              </button>
+            )}
+
             <NotificationBell onOpenItem={openNotification} />
           </div>
         </header>
@@ -264,6 +301,43 @@ export default function App() {
             weatherRestaurantId={central?._id || null}
             onClose={() => setReserveModalOpen(false)}
             onViewMyReservations={openMyReservations}
+          />
+        )}
+
+        {cartOpen && (
+          <CartDrawer
+            cart={cart}
+            onClose={() => setCartOpen(false)}
+            onSetQuantity={(dishId, qty) => setCart(setCartItemQuantity(cart, dishId, qty))}
+            onSetInstructions={(dishId, text) => setCart(setCartItemInstructions(cart, dishId, text))}
+            onClearCart={() => setCart(clearCart())}
+            onOpenRestaurantMenu={(resId) => {
+              const target = restaurants.find((r) => String(r._id) === String(resId));
+              setCartOpen(false);
+              if (target) setActiveView({ type: "menu", restaurant: target, mode: "customer" });
+            }}
+            onCheckout={() => {
+              setCartOpen(false);
+              setGlobalCheckoutOpen(true);
+            }}
+          />
+        )}
+
+        {globalCheckoutOpen && cart.restaurantId && (
+          <OrderModal
+            restaurantId={cart.restaurantId}
+            restaurantName={cart.restaurantName}
+            cart={cart.items}
+            onChangeQty={(dishId, delta) => {
+              const dish = cart.items.find((i) => String(i.dish._id) === String(dishId))?.dish;
+              if (dish) setCart(upsertCartItem(cart, { restaurantId: cart.restaurantId, restaurantName: cart.restaurantName, dish, delta }));
+            }}
+            onSetQuantity={(dishId, qty) => setCart(setCartItemQuantity(cart, dishId, qty))}
+            onSetInstructions={(dishId, text) => setCart(setCartItemInstructions(cart, dishId, text))}
+            onClearCart={() => setCart(clearCart())}
+            onClose={() => setGlobalCheckoutOpen(false)}
+            onPlaced={() => setCart(clearCart())}
+            onViewOrders={openMyOrders}
           />
         )}
       </div>
@@ -323,6 +397,9 @@ export default function App() {
               </button>
               <button className="btn" onClick={openMyAddresses}>
                 My Addresses
+              </button>
+              <button className="btn" onClick={() => setCartOpen(true)}>
+                Cart ({cartCount})
               </button>
               {central && (
                 <button className="btn" onClick={openWeather}>
@@ -410,6 +487,43 @@ export default function App() {
           weatherRestaurantId={central?._id || null}
           onClose={() => setReserveModalOpen(false)}
           onViewMyReservations={openMyReservations}
+        />
+      )}
+
+      {cartOpen && (
+        <CartDrawer
+          cart={cart}
+          onClose={() => setCartOpen(false)}
+          onSetQuantity={(dishId, qty) => setCart(setCartItemQuantity(cart, dishId, qty))}
+          onSetInstructions={(dishId, text) => setCart(setCartItemInstructions(cart, dishId, text))}
+          onClearCart={() => setCart(clearCart())}
+          onOpenRestaurantMenu={(resId) => {
+            const target = restaurants.find((r) => String(r._id) === String(resId));
+            setCartOpen(false);
+            if (target) setActiveView({ type: "menu", restaurant: target, mode: "customer" });
+          }}
+          onCheckout={() => {
+            setCartOpen(false);
+            setGlobalCheckoutOpen(true);
+          }}
+        />
+      )}
+
+      {globalCheckoutOpen && cart.restaurantId && (
+        <OrderModal
+          restaurantId={cart.restaurantId}
+          restaurantName={cart.restaurantName}
+          cart={cart.items}
+          onChangeQty={(dishId, delta) => {
+            const dish = cart.items.find((i) => String(i.dish._id) === String(dishId))?.dish;
+            if (dish) setCart(upsertCartItem(cart, { restaurantId: cart.restaurantId, restaurantName: cart.restaurantName, dish, delta }));
+          }}
+          onSetQuantity={(dishId, qty) => setCart(setCartItemQuantity(cart, dishId, qty))}
+          onSetInstructions={(dishId, text) => setCart(setCartItemInstructions(cart, dishId, text))}
+          onClearCart={() => setCart(clearCart())}
+          onClose={() => setGlobalCheckoutOpen(false)}
+          onPlaced={() => setCart(clearCart())}
+          onViewOrders={openMyOrders}
         />
       )}
     </div>

@@ -9,6 +9,7 @@ const planItemSchema = new mongoose.Schema(
     name: { type: String, required: true },
     price: { type: Number, required: true, min: 0 },
     quantity: { type: Number, required: true, min: 1 },
+    specialInstructions: { type: String, trim: true, maxlength: 200, default: "" },
   },
   { _id: false }
 );

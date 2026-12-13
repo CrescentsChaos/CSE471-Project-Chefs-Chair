@@ -61,6 +61,9 @@ export default function OrderModal({
   restaurantName,
   cart,
   onChangeQty,
+  onSetQuantity,
+  onSetInstructions,
+  onClearCart,
   onClose,
   onPlaced,
   onViewOrders,
@@ -230,7 +233,11 @@ export default function OrderModal({
 
       const base = {
         restaurantId,
-        items: cart.map((i) => ({ dishId: i.dish._id, quantity: i.quantity })),
+        items: cart.map((i) => ({
+          dishId: i.dish._id,
+          quantity: i.quantity,
+          specialInstructions: (i.specialInstructions || '').trim(),
+        })),
         customerName: customerName.trim(),
         customerEmail: customerEmail.trim(),
         customerPhone: customerPhone.trim(),
@@ -250,11 +257,15 @@ export default function OrderModal({
         setPlacedResult({ kind: 'recurring', ...result });
         onPlaced(result);
       } else {
+        const selectedReservation =
+          (fulfillment === 'delivery' && deliveryMode === 'asap') || fulfillment === 'dine-in'
+            ? reservationId || undefined
+            : undefined;
         const order = await createOrder({
           ...base,
           fulfillment,
           deliveryType: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? 'scheduled' : 'asap',
-          reservationId: fulfillment === 'delivery' && deliveryMode === 'asap' && reservationId ? reservationId : undefined,
+          reservationId: selectedReservation,
           addressId: needsAddress ? addressId : undefined,
           scheduledDate: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? scheduledDate : undefined,
           slotStartTime: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? selectedSlotStart : undefined,
@@ -350,32 +361,57 @@ export default function OrderModal({
         ) : (
           <form onSubmit={submit} className="mt-5 space-y-5">
             <ul className="divide-y divide-stone-100 rounded-lg border border-stone-200">
-              {cart.map(({ dish, quantity }) => (
-                <li key={dish._id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                  <span className="min-w-0 flex-1 truncate font-medium">{dish.name}</span>
-                  <span className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      aria-label={`Fewer ${dish.name}`}
-                      onClick={() => onChangeQty(dish._id, -1)}
-                      className="h-7 w-7 rounded border border-stone-300 hover:bg-stone-100"
-                    >
-                      −
-                    </button>
-                    <span className="w-5 text-center">{quantity}</span>
-                    <button
-                      type="button"
-                      aria-label={`More ${dish.name}`}
-                      onClick={() => onChangeQty(dish._id, 1)}
-                      className="h-7 w-7 rounded border border-stone-300 hover:bg-stone-100"
-                    >
-                      +
-                    </button>
-                  </span>
-                  <span className="w-20 text-right text-stone-700">
-                    {CURRENCY}
-                    {dish.price * quantity}
-                  </span>
+              {cart.map(({ dish, quantity, specialInstructions }) => (
+                <li key={dish._id} className="space-y-1.5 px-3 py-2.5 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="min-w-0 flex-1 truncate font-medium">{dish.name}</span>
+                    <span className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Fewer ${dish.name}`}
+                        onClick={() =>
+                          onSetQuantity ? onSetQuantity(dish._id, quantity - 1) : onChangeQty(dish._id, -1)
+                        }
+                        className="h-7 w-7 rounded border border-stone-300 hover:bg-stone-100"
+                      >
+                        −
+                      </button>
+                      <span className="w-5 text-center">{quantity}</span>
+                      <button
+                        type="button"
+                        aria-label={`More ${dish.name}`}
+                        onClick={() =>
+                          onSetQuantity ? onSetQuantity(dish._id, quantity + 1) : onChangeQty(dish._id, 1)
+                        }
+                        className="h-7 w-7 rounded border border-stone-300 hover:bg-stone-100"
+                      >
+                        +
+                      </button>
+                      {onSetQuantity && (
+                        <button
+                          type="button"
+                          onClick={() => onSetQuantity(dish._id, 0)}
+                          className="ml-1 text-xs font-medium text-red-700 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </span>
+                    <span className="w-20 text-right text-stone-700">
+                      {CURRENCY}
+                      {Math.round(dish.price * quantity * 100) / 100}
+                    </span>
+                  </div>
+                  {onSetInstructions && (
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={specialInstructions || ''}
+                      onChange={(e) => onSetInstructions(dish._id, e.target.value)}
+                      placeholder="Item instructions (e.g. No onions, extra spicy)"
+                      className="w-full rounded border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs text-stone-800 placeholder:text-stone-400 focus:border-pine focus:bg-white focus:outline-none"
+                    />
+                  )}
                 </li>
               ))}
               {cart.length === 0 && (
@@ -390,8 +426,19 @@ export default function OrderModal({
                   </span>
                 </li>
               )}
-              <li className="flex justify-between bg-stone-50 px-3 py-2 text-sm font-semibold">
-                <span>Total{deliveryMode === 'recurring' && fulfillment === 'delivery' ? ' (per delivery)' : ''}</span>
+              <li className="flex items-center justify-between bg-stone-50 px-3 py-2 text-sm font-semibold">
+                <div className="flex items-center gap-3">
+                  <span>Total{deliveryMode === 'recurring' && fulfillment === 'delivery' ? ' (per delivery)' : ''}</span>
+                  {onClearCart && cart.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={onClearCart}
+                      className="text-xs font-medium text-stone-500 underline hover:text-red-700"
+                    >
+                      Clear cart
+                    </button>
+                  )}
+                </div>
                 <span>
                   {CURRENCY}
                   {grandTotal}
@@ -417,13 +464,51 @@ export default function OrderModal({
                   <input
                     type="radio"
                     name="fulfillment"
-                    checked={fulfillment === 'pickup'}
-                    onChange={() => setFulfillment('pickup')}
+                    checked={fulfillment === 'takeaway'}
+                    onChange={() => setFulfillment('takeaway')}
                   />
-                  Pick up at restaurant
+                  Takeaway
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    checked={fulfillment === 'dine-in'}
+                    onChange={() => setFulfillment('dine-in')}
+                  />
+                  Dine-in Pre-order
                 </label>
               </div>
             </fieldset>
+
+            {fulfillment === 'dine-in' && (
+              <div className="space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-4">
+                {reservations.length > 0 ? (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-stone-700">
+                      Link to upcoming Chef&apos;s Chair table reservation (optional)
+                    </label>
+                    <select
+                      value={reservationId}
+                      onChange={(e) => setReservationId(e.target.value)}
+                      className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="">No table linked yet (enter arrival note below)</option>
+                      {reservations.map((r) => (
+                        <option key={r._id} value={r._id}>
+                          {r.date} · {r.timeSlot || r.startTime}–{r.endTime} · Table{' '}
+                          {r.tableNumber || r.tableLabel} ({r.status})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <p className="text-xs text-stone-600">
+                    Your dine-in pre-order will be prepared for your table arrival. Mention your preferred time or table in Order notes below.
+                  </p>
+                )}
+              </div>
+            )}
 
             {fulfillment === 'delivery' && (
               <div className="space-y-4 rounded-xl border border-stone-200 bg-stone-50 p-4">

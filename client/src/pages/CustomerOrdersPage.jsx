@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CURRENCY, ORDER_STATUS_STYLES } from '../constants';
+import { CURRENCY, FULFILLMENT_LABELS, ORDER_STATUS_STYLES } from '../constants';
 import {
   cancelOrder,
   cancelRecurringPlan,
@@ -10,6 +10,7 @@ import {
 } from '../api/reservationApi';
 import QrCard from '../components/QrCard.jsx';
 import DeliveryAddressChooser from '../components/DeliveryAddressChooser.jsx';
+import EditOrderModal from '../components/EditOrderModal.jsx';
 
 function getTodayLocal() {
   const now = new Date();
@@ -35,7 +36,7 @@ function RescheduleOrderModal({ order, onClose, onSaved }) {
   const [slotsData, setSlotsData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [selectedStart, setSelectedStart] = useState(order.slotStartTime || '');
-  const [addressId, setAddressId] = useState(order.deliveryAddressId || '');
+  const [addressId, setAddressId] = useState(order.addressId || order.deliveryAddressId || '');
   const handleAddressChange = useCallback((id) => setAddressId(id), []);
   const seatOrder = Boolean(order.reservation); // delivered to a Chef's Chair seat: no address
   const [error, setError] = useState('');
@@ -175,6 +176,7 @@ export default function CustomerOrdersPage() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState(null);
   const [rescheduling, setRescheduling] = useState(null);
+  const [editingOrder, setEditingOrder] = useState(null);
   const [nowMs, setNowMs] = useState(Date.now());
 
   const load = useCallback(async () => {
@@ -299,8 +301,11 @@ export default function CustomerOrdersPage() {
             const isScheduled = o.deliveryType === 'scheduled';
             const isRecurring = Boolean(o.recurringPlan);
             const cutoffInfo = isScheduled ? formatCutoffLabel(o.cutoffAt, nowMs) : null;
-            const canModifyScheduled =
+            const canRescheduleScheduled =
               isScheduled && ['Pending', 'Confirmed'].includes(o.status) && !cutoffInfo?.passed;
+            const canEditOrCancel =
+              o.status === 'Pending' && (!isScheduled || !cutoffInfo?.passed);
+            const isLockedActive = ['Confirmed', 'Preparing', 'Ready', 'Out for Delivery'].includes(o.status);
 
             return (
               <article
@@ -313,7 +318,11 @@ export default function CustomerOrdersPage() {
                     <span
                       className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${ORDER_STATUS_STYLES[o.status] || ''}`}
                     >
-                      {o.status === 'Completed' ? 'Handed over' : o.status}
+                      {o.status === 'Completed' ? 'Delivered / Handed over' : o.status}
+                    </span>
+
+                    <span className="rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+                      {FULFILLMENT_LABELS[o.fulfillment] || o.fulfillment}
                     </span>
 
                     {o.fulfillment === 'delivery' && (
@@ -340,10 +349,17 @@ export default function CustomerOrdersPage() {
                   </span>
                 </div>
 
-                <ul className="text-sm text-stone-700">
+                <ul className="space-y-1 text-sm text-stone-700">
                   {o.items.map((i) => (
                     <li key={i.dish}>
-                      {i.quantity} × {i.name}
+                      <span>
+                        {i.quantity} × {i.name}
+                      </span>
+                      {i.specialInstructions && (
+                        <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">
+                          Note: {i.specialInstructions}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -363,8 +379,18 @@ export default function CustomerOrdersPage() {
                       : o.deliveryAddress
                       ? `ASAP delivery to ${o.deliveryAddress}`
                       : "Delivery to Chef's Chair"
-                    : 'Pickup at the restaurant'}
+                    : o.fulfillment === 'dine-in'
+                    ? o.reservation
+                      ? `Dine-in pre-order · Table ${o.reservation.tableNumber || o.reservation.tableLabel} (${o.reservation.date}, ${o.reservation.timeSlot || o.reservation.startTime})`
+                      : 'Dine-in pre-order at restaurant'
+                    : 'Takeaway / Pickup at the restaurant'}
                 </p>
+
+                {o.notes && (
+                  <p className="text-xs text-stone-600">
+                    <strong>Order notes:</strong> {o.notes}
+                  </p>
+                )}
 
                 {isScheduled && cutoffInfo && ['Pending', 'Confirmed'].includes(o.status) && (
                   <p
@@ -402,42 +428,50 @@ export default function CustomerOrdersPage() {
 
                 {o.status === 'Confirmed' && o.qr && <QrCard qr={o.qr} title="Handover code" />}
 
-                <div className="flex flex-wrap gap-2">
-                  {isScheduled && ['Pending', 'Confirmed'].includes(o.status) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {o.status === 'Pending' && (
                     <>
                       <button
                         type="button"
-                        disabled={!canModifyScheduled}
-                        title={
-                          !canModifyScheduled
-                            ? 'Cutoff passed'
-                            : 'Reschedule delivery date or time slot'
-                        }
-                        onClick={() => setRescheduling(o)}
+                        disabled={!canEditOrCancel}
+                        title={!canEditOrCancel ? 'Cutoff passed' : 'Edit dishes, quantities, instructions or notes'}
+                        onClick={() => setEditingOrder(o)}
                         className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        Reschedule
+                        Edit Order
                       </button>
                       <button
                         type="button"
-                        disabled={!canModifyScheduled}
-                        title={!canModifyScheduled ? 'Cutoff passed' : 'Cancel this delivery'}
+                        disabled={!canEditOrCancel}
+                        title={!canEditOrCancel ? 'Cutoff passed' : 'Cancel this order'}
                         onClick={() => handleCancel(o)}
                         className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        Cancel order
+                        Cancel Order
                       </button>
                     </>
                   )}
 
-                  {!isScheduled && o.status === 'Pending' && (
+                  {isScheduled && ['Pending', 'Confirmed'].includes(o.status) && (
                     <button
                       type="button"
-                      onClick={() => handleCancel(o)}
-                      className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50"
+                      disabled={!canRescheduleScheduled}
+                      title={
+                        !canRescheduleScheduled
+                          ? 'Cutoff passed'
+                          : 'Reschedule delivery date or time slot'
+                      }
+                      onClick={() => setRescheduling(o)}
+                      className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Cancel order
+                      Reschedule
                     </button>
+                  )}
+
+                  {isLockedActive && (
+                    <span className="text-xs text-stone-500">
+                      Order accepted ({o.status}) — editing and cancellation are no longer available.
+                    </span>
                   )}
                 </div>
               </article>
@@ -453,6 +487,18 @@ export default function CustomerOrdersPage() {
           onSaved={() => {
             setRescheduling(null);
             setNotice({ type: 'ok', text: 'Delivery rescheduled.' });
+            load();
+          }}
+        />
+      )}
+
+      {editingOrder && (
+        <EditOrderModal
+          order={editingOrder}
+          onClose={() => setEditingOrder(null)}
+          onSaved={() => {
+            setEditingOrder(null);
+            setNotice({ type: 'ok', text: 'Order updated.' });
             load();
           }}
         />

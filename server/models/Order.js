@@ -1,7 +1,17 @@
 const mongoose = require("mongoose");
 
-const ORDER_STATUSES = ["Pending", "Confirmed", "Declined", "Cancelled", "Completed"];
-const FULFILLMENTS = ["delivery", "pickup"]; // delivery = brought to seat or delivery address
+const ORDER_STATUSES = [
+  "Pending",
+  "Confirmed",
+  "Preparing",
+  "Ready",
+  "Out for Delivery",
+  "Delivered",
+  "Completed",
+  "Declined",
+  "Cancelled",
+];
+const FULFILLMENTS = ["dine-in", "takeaway", "pickup", "delivery"]; // delivery = brought to seat or delivery address
 const DELIVERY_TYPES = ["asap", "scheduled"];
 const CALENDAR_SYNC_STATUSES = ["not_applicable", "synced", "pending_oauth", "failed"];
 
@@ -11,6 +21,7 @@ const orderItemSchema = new mongoose.Schema(
     name: { type: String, required: true }, // snapshot, so later menu edits don't change old orders
     price: { type: Number, required: true, min: 0 },
     quantity: { type: Number, required: true, min: 1 },
+    specialInstructions: { type: String, trim: true, maxlength: 200, default: "" },
   },
   { _id: false }
 );
