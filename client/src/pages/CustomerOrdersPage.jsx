@@ -3,6 +3,7 @@ import { CURRENCY, FULFILLMENT_LABELS, ORDER_STATUS_STYLES } from '../constants'
 import {
   cancelOrder,
   cancelRecurringPlan,
+  downloadReceipt,
   fetchDeliverySlots,
   fetchMyOrders,
   fetchMyRecurringPlans,
@@ -214,6 +215,15 @@ export default function CustomerOrdersPage() {
       await cancelOrder(order._id);
       setNotice({ type: 'ok', text: 'Order cancelled.' });
       await load();
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message });
+    }
+  };
+
+  const handleReceipt = async (order) => {
+    setNotice(null);
+    try {
+      await downloadReceipt(order._id);
     } catch (err) {
       setNotice({ type: 'error', text: err.message });
     }
@@ -465,6 +475,16 @@ export default function CustomerOrdersPage() {
                       className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Reschedule
+                    </button>
+                  )}
+
+                  {['Delivered', 'Completed'].includes(o.status) && (
+                    <button
+                      type="button"
+                      onClick={() => handleReceipt(o)}
+                      className="rounded-md border border-pine bg-pine-soft px-3 py-1.5 text-sm font-medium text-pine-dark hover:bg-pine hover:text-white"
+                    >
+                      Download Receipt (PDF)
                     </button>
                   )}
 

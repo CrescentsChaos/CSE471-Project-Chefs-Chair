@@ -8,6 +8,7 @@ import OrderModal from "./components/OrderModal.jsx";
 import CustomerMenuPage from "./pages/CustomerMenuPage.jsx";
 import OwnerMenuPage from "./pages/OwnerMenuPage.jsx";
 import CustomerReservationsPage from "./pages/CustomerReservationsPage.jsx";
+import RewardsPage from "./rewards/RewardsPage.jsx";
 import OwnerReservationsPage from "./pages/OwnerReservationsPage.jsx";
 import CustomerOrdersPage from "./pages/CustomerOrdersPage.jsx";
 import CustomerAddressesPage from "./pages/CustomerAddressesPage.jsx"; // Delivery Address & Coordinates feature
@@ -120,6 +121,7 @@ export default function App() {
     if (v.type === "owner-reservations") return "Chef's Chair · Tables & Reservations";
     if (v.type === "my-orders") return "My Orders";
     if (v.type === "my-addresses") return "My Delivery Addresses";
+    if (v.type === "rewards") return "Rewards & Discounts";
     if (v.type === "scan") return "Scan QR";
     if (v.type === "weather") return "Rooftop Weather";
     return v.restaurant.name;
@@ -289,6 +291,7 @@ export default function App() {
           )}
           {activeView.type === "my-orders" && <CustomerOrdersPage />}
           {activeView.type === "my-addresses" && <CustomerAddressesPage />}
+          {activeView.type === "rewards" && <RewardsPage restaurants={restaurants} />}
           {activeView.type === "owner-orders" && <OwnerOrdersPage restaurant={activeView.restaurant} />}
           {activeView.type === "scan" && <ScanPage />}
           {activeView.type === "weather" && (
@@ -391,6 +394,9 @@ export default function App() {
               </button>
               <button className="btn" onClick={openMyReservations}>
                 My Reservations
+              </button>
+              <button className="btn" onClick={() => setActiveView({ type: "rewards" })}>
+                Rewards
               </button>
               <button className="btn" onClick={openMyOrders}>
                 My Orders

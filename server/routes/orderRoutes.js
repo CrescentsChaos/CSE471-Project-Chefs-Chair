@@ -13,6 +13,7 @@ router.post("/", protect, order.createOrder);
 router.post("/recurring", protect, order.createRecurringOrder);
 router.get("/my", protect, order.getMyOrders);
 router.get("/recurring/my", protect, order.getMyRecurringPlans);
+router.get("/:id/receipt", protect, order.downloadReceipt);
 router.patch("/:id/reschedule", protect, order.rescheduleOrder);
 router.patch("/:id/cancel", protect, order.cancelOrder);
 router.patch("/recurring/:planId/cancel", protect, order.cancelRecurringPlan);

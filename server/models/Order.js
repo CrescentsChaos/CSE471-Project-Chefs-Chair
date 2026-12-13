@@ -57,6 +57,7 @@ const orderSchema = new mongoose.Schema(
     distanceKm: { type: Number, default: null }, // restaurant -> delivery address (straight line)
     subtotal: { type: Number, default: null, min: 0 }, // dishes only; total = subtotal + deliveryFee
     deliveryFee: { type: Number, default: 0, min: 0 },
+    discount: { type: Number, default: 0, min: 0 }, // promo + reward points; total = subtotal + deliveryFee - discount
     cutoffAt: { type: Date, default: null },
     recurringPlan: { type: mongoose.Schema.Types.ObjectId, ref: "RecurringOrderPlan", default: null, index: true },
     googleCalendarEventId: { type: String, default: null },

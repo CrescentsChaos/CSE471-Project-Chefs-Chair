@@ -11,6 +11,7 @@ import {
   saveProfile,
 } from '../api/reservationApi';
 import DeliveryAddressChooser from './DeliveryAddressChooser.jsx';
+import CheckoutRewards from '../rewards/CheckoutRewards';
 
 const WEEKDAYS = [
   { value: 0, label: 'Sun' },
@@ -90,6 +91,7 @@ export default function OrderModal({
   // Saved delivery address + its distance / delivery fee for this restaurant (from DeliveryAddressChooser)
   const [addressId, setAddressId] = useState('');
   const [addressQuote, setAddressQuote] = useState(null);
+  const [rewards, setRewards] = useState({}); // { promoCode, usePoints }
   const handleAddressChange = useCallback((id, quote) => {
     setAddressId(id);
     setAddressQuote(quote);
@@ -267,6 +269,7 @@ export default function OrderModal({
           deliveryType: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? 'scheduled' : 'asap',
           reservationId: selectedReservation,
           addressId: needsAddress ? addressId : undefined,
+          rewards,
           scheduledDate: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? scheduledDate : undefined,
           slotStartTime: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? selectedSlotStart : undefined,
         });
@@ -445,6 +448,16 @@ export default function OrderModal({
                 </span>
               </li>
             </ul>
+
+            {!(fulfillment === 'delivery' && deliveryMode === 'recurring') && (
+              <CheckoutRewards
+                restaurantId={restaurantId}
+                subtotal={total}
+                deliveryFee={deliveryFee}
+                value={rewards}
+                onChange={setRewards}
+              />
+            )}
 
             <fieldset className="space-y-2">
               <legend className="text-xs font-semibold uppercase tracking-wider text-stone-500">

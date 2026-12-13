@@ -107,3 +107,22 @@ Uses the free **OpenStreetMap Nominatim** geocoding API (no key) for address aut
 
 Optional `server/.env` settings: `GEO_COUNTRY_CODES` (default `bd`; set it empty to search worldwide), `GEO_USER_AGENT` (put your contact
 email in it, as the Nominatim usage policy asks), `GEO_API_URL`. Run `npm install` in `client/` again (new dependency: `leaflet`).
+
+## Rewards, promos & reviews
+
+- **Rewards**: points are earned on completed orders and attended visits; at checkout a customer can enter a promo code and/or spend points. The discount applies to the dishes only (not the delivery fee). Rates and promos are managed on the *Rewards* page. Files: `server/services/rewards.js`, `server/models/Rewards.js`, `server/routes/rewardRoutes.js`, `client/src/rewards/`.
+- **Reviews**: customers can rate a restaurant or a dish after a completed order; owners can reply. Files: `server/models/Review.js`, `server/routes/reviewRoutes.js`, `client/src/reviews/`.
+
+## Receipt download
+
+Once an order is **Completed** (or Delivered), *My Orders* shows a **Download Receipt (PDF)** button. It can be used again at any time.
+
+The receipt shows: receipt number (`CC-YYYYMMDD-XXXXXX`, always the same for the same order), date and time, restaurant name, each dish with quantity, price and line amount, subtotal, promo discount / reward points used, delivery fee and the total paid.
+
+| Where | File |
+| --- | --- |
+| PDF layout (uses `pdfkit`) | `server/services/receipt.js` |
+| `GET /api/orders/:id/receipt` (own, finished orders only) | `server/controllers/orderController.js` (`downloadReceipt`), `server/routes/orderRoutes.js` |
+| Download button | `client/src/pages/CustomerOrdersPage.jsx`, `client/src/api/reservationApi.js` (`downloadReceipt`) |
+
+Orders now store `discount` (promo + points); `total = subtotal + deliveryFee - discount`. Run `npm install` in `server/` again (new dependency: `pdfkit`). The PDF uses "BDT" instead of the taka sign, and the built-in PDF font only draws Latin characters.
