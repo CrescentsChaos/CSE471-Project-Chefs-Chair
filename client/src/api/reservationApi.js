@@ -143,6 +143,7 @@ export const createOrder = (payload) => request('/orders', { method: 'POST', bod
 export const createRecurringOrder = (payload) => request('/orders/recurring', { method: 'POST', body: payload });
 export const fetchMyOrders = () => request('/orders/my');
 export const fetchMyRecurringPlans = () => request('/orders/recurring/my');
+export const updateOrder = (id, payload) => request(`/orders/${id}`, { method: 'PATCH', body: payload });
 export const rescheduleOrder = (id, payload) => request(`/orders/${id}/reschedule`, { method: 'PATCH', body: payload });
 export const cancelOrder = (id) => request(`/orders/${id}/cancel`, { method: 'PATCH' });
 export const cancelRecurringPlan = (planId) => request(`/orders/recurring/${planId}/cancel`, { method: 'PATCH' });

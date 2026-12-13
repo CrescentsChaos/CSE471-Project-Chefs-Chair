@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CURRENCY, ORDER_STATUS_STYLES } from '../constants';
+import { CURRENCY, FULFILLMENT_LABELS, ORDER_STATUS_STYLES } from '../constants';
 import {
   fetchRestaurantOrders,
   fetchRestaurantScheduleQueue,
@@ -8,7 +8,18 @@ import {
   updateRestaurantDeliverySettings,
 } from '../api/reservationApi';
 
-const FILTERS = ['All', 'Pending', 'Confirmed', 'Completed', 'Declined', 'Cancelled'];
+const FILTERS = [
+  'All',
+  'Pending',
+  'Confirmed',
+  'Preparing',
+  'Ready',
+  'Out for Delivery',
+  'Delivered',
+  'Completed',
+  'Declined',
+  'Cancelled',
+];
 
 function getTodayLocal() {
   const now = new Date();
@@ -142,6 +153,9 @@ export default function OwnerOrdersPage({ restaurant }) {
           >
             {o.status === 'Completed' ? 'Delivered / Handed over' : o.status}
           </span>
+          <span className="rounded-full border border-stone-200 bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+            {FULFILLMENT_LABELS[o.fulfillment] || o.fulfillment}
+          </span>
           {o.deliveryType === 'scheduled' && (
             <span className="rounded-full border border-sky-200 bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">
               {o.recurringPlan
@@ -168,10 +182,17 @@ export default function OwnerOrdersPage({ restaurant }) {
           )}
           {o.customerPhone && <span className="text-xs text-stone-500">{o.customerPhone}</span>}
         </div>
-        <ul className="text-sm text-stone-700">
+        <ul className="space-y-1 text-sm text-stone-700">
           {o.items.map((i) => (
             <li key={i.dish}>
-              {i.quantity} × {i.name}
+              <span>
+                {i.quantity} × {i.name}
+              </span>
+              {i.specialInstructions && (
+                <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">
+                  Note: {i.specialInstructions}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -187,7 +208,11 @@ export default function OwnerOrdersPage({ restaurant }) {
               : o.deliveryAddress
               ? `ASAP delivery → ${o.deliveryAddress}`
               : 'ASAP delivery'
-            : 'Customer picks up'}
+            : o.fulfillment === 'dine-in'
+            ? o.reservation
+              ? `Dine-in pre-order · Table ${o.reservation.tableNumber || o.reservation.tableLabel} (${o.reservation.date}, ${o.reservation.timeSlot || o.reservation.startTime})`
+              : 'Dine-in pre-order'
+            : 'Takeaway / Customer picks up'}
         </p>
         {o.notes && (
           <p className="text-xs text-stone-600">
@@ -204,7 +229,7 @@ export default function OwnerOrdersPage({ restaurant }) {
               onClick={() => change(o, 'Confirmed')}
               className="rounded-md bg-pine px-3 py-1.5 text-xs font-semibold text-white hover:bg-pine-dark"
             >
-              Confirm
+              Accept / Confirm
             </button>
             <button
               type="button"
@@ -233,14 +258,102 @@ export default function OwnerOrdersPage({ restaurant }) {
             )}
           </>
         )}
-        {o.deliveryType === 'scheduled' && o.status === 'Confirmed' && (
-          <button
-            type="button"
-            onClick={() => change(o, 'Completed')}
-            className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-          >
-            Mark Delivered
-          </button>
+        {o.status === 'Confirmed' && (
+          <>
+            <button
+              type="button"
+              onClick={() => change(o, 'Preparing')}
+              className="rounded-md bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800"
+            >
+              Preparing
+            </button>
+            <button
+              type="button"
+              onClick={() => change(o, 'Ready')}
+              className="rounded-md border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+            >
+              Ready
+            </button>
+            <button
+              type="button"
+              onClick={() => change(o, 'Cancelled')}
+              className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+            >
+              Cancel
+            </button>
+          </>
+        )}
+        {o.status === 'Preparing' && (
+          <>
+            <button
+              type="button"
+              onClick={() => change(o, 'Ready')}
+              className="rounded-md bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-800"
+            >
+              Mark Ready
+            </button>
+            {o.fulfillment === 'delivery' && (
+              <button
+                type="button"
+                onClick={() => change(o, 'Out for Delivery')}
+                className="rounded-md border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-100"
+              >
+                Out for Delivery
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => change(o, 'Cancelled')}
+              className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+            >
+              Cancel
+            </button>
+          </>
+        )}
+        {o.status === 'Ready' && (
+          <>
+            {o.fulfillment === 'delivery' && (
+              <button
+                type="button"
+                onClick={() => change(o, 'Out for Delivery')}
+                className="rounded-md bg-purple-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-800"
+              >
+                Out for Delivery
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => change(o, 'Delivered')}
+              className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              {o.fulfillment === 'delivery' ? 'Mark Delivered' : 'Mark Handed Over'}
+            </button>
+            <button
+              type="button"
+              onClick={() => change(o, 'Cancelled')}
+              className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+            >
+              Cancel
+            </button>
+          </>
+        )}
+        {o.status === 'Out for Delivery' && (
+          <>
+            <button
+              type="button"
+              onClick={() => change(o, 'Delivered')}
+              className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              Mark Delivered
+            </button>
+            <button
+              type="button"
+              onClick={() => change(o, 'Cancelled')}
+              className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+            >
+              Cancel
+            </button>
+          </>
         )}
       </div>
     </article>
