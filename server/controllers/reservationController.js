@@ -9,7 +9,13 @@ const {
 } = require("../models/Reservation");
 const QrCode = require("../models/QrCode");
 const { asyncHandler, httpError, assertEmail } = require("../utils/helpers");
-const { onReservationConfirmed, attachQr } = require("../services/confirmations");
+const { findQr } = require("../utils/qr");
+const {
+  onReservationConfirmed,
+  attachQr,
+  sendReservationEmail,
+  sendOwnerNewReservationAlert,
+} = require("../services/confirmations");
 const { createNotification } = require("../services/notifications");
 const { loadHolds, slotStartMs } = require("../utils/slots");
 const { OFFER_MINUTES, processWaitlist, processAllDates } = require("../services/waitlist");
@@ -547,6 +553,12 @@ exports.createReservation = asyncHandler(async (req, res) => {
     status: "Pending",
   });
 
+  sendReservationEmail(reservation, {
+    headline: "Reservation Request Received",
+    note: `We received your table booking request at ${venue.venueName}. You will get your QR code once confirmed.`,
+  }).catch(() => {});
+  sendOwnerNewReservationAlert(reservation).catch(() => {});
+
   res.status(201).json(reservation);
 });
 
@@ -606,6 +618,10 @@ exports.updateReservation = asyncHandler(async (req, res) => {
     reservation.status = "Cancelled";
     await reservation.save();
     await processWaitlist(reservation.date); // the table is free again: offer it to the waitlist
+    sendReservationEmail(reservation, {
+      headline: "Reservation Cancelled",
+      note: "Your reservation at Chef's Chair has been cancelled.",
+    }).catch(() => {});
     return res.json(reservation);
   }
 
@@ -702,6 +718,12 @@ exports.updateReservation = asyncHandler(async (req, res) => {
 
   await reservation.save();
   await processWaitlist(oldDate); // the old time / table may be free now
+  const existingQr = await findQr("reservation", reservation._id).catch(() => null);
+  sendReservationEmail(reservation, {
+    qr: existingQr,
+    headline: "Reservation Updated",
+    note: "Your reservation details have been updated.",
+  }).catch(() => {});
   res.json(reservation);
 });
 
@@ -721,6 +743,10 @@ exports.cancelReservation = asyncHandler(async (req, res) => {
   reservation.status = "Cancelled";
   await reservation.save();
   await processWaitlist(reservation.date); // the table is free again
+  sendReservationEmail(reservation, {
+    headline: "Reservation Cancelled",
+    note: "Your reservation at Chef's Chair has been cancelled.",
+  }).catch(() => {});
   res.json(reservation);
 });
 
@@ -780,6 +806,14 @@ exports.updateReservationStatus = asyncHandler(async (req, res) => {
       message: `Your request for ${reservation.date} at ${reservation.timeSlot} was declined.`,
       data: { reservationId: String(reservation._id) },
     }).catch((err) => console.error("Notification failed:", err.message));
+  }
+  if (nextStatus !== "Confirmed") {
+    const existingQr = await findQr("reservation", reservation._id).catch(() => null);
+    sendReservationEmail(reservation, {
+      qr: existingQr,
+      headline: `Reservation ${nextStatus}`,
+      note: `Your reservation status is now ${nextStatus}.`,
+    }).catch(() => {});
   }
   // Declined / no-show / completed: the table is free again for the waitlist
   if (

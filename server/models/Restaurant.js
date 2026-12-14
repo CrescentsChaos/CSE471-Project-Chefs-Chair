@@ -9,6 +9,14 @@ const restaurantSchema = new mongoose.Schema(
     description: { type: String, trim: true, default: "" },
     cuisineType: { type: String, trim: true, default: "" },
     phone: { type: String, trim: true, default: "" },
+    owner: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    ownerEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: "",
+      match: [/^$|^\S+@\S+\.\S+$/, "Enter a valid email address"],
+    },
     email: {
       type: String,
       trim: true,

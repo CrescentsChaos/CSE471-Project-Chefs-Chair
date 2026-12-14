@@ -14,7 +14,7 @@ const {
   findFreeTable,
 } = require("../utils/slots");
 const { OFFER_MINUTES, queuePosition, processWaitlist, expireStaleOffers } = require("../services/waitlist");
-const { onReservationConfirmed } = require("../services/confirmations");
+const { onReservationConfirmed, sendOwnerNewReservationAlert } = require("../services/confirmations");
 
 // Entry as JSON + its live queue position
 async function withPosition(entry) {
@@ -188,6 +188,7 @@ exports.confirmOffer = asyncHandler(async (req, res) => {
   await onReservationConfirmed(reservation).catch((err) =>
     console.error("Confirmation QR/notification failed:", err.message)
   );
+  sendOwnerNewReservationAlert(reservation).catch(() => {});
   res.status(201).json(reservation);
 });
 

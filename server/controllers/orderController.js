@@ -14,8 +14,10 @@ const {
   onOrderStatusUpdated,
   onRecurringSeriesStatusUpdated,
   attachQr,
+  sendOrderEmail,
+  sendOwnerOrderAlert,
 } = require("../services/confirmations");
-const { issueQr } = require("../utils/qr");
+const { issueQr, findQr } = require("../utils/qr");
 const { quoteDelivery, ensureRestaurantCoordinates } = require("../utils/geo");
 const { createNotification } = require("../services/notifications");
 const googleCalendarService = require("../services/googleCalendarService");
@@ -541,6 +543,13 @@ exports.createOrder = asyncHandler(async (req, res) => {
     notes: notes ? String(notes).trim() : "",
   });
 
+  sendOrderEmail(order, {
+    restaurantName: restaurant.name,
+    headline: "Order Received",
+    note: `We received your order at ${restaurant.name}. You will receive your QR code once confirmed.`,
+  }).catch(() => {});
+  sendOwnerOrderAlert(order, { event: "new", restaurant, restaurantName: restaurant.name }).catch(() => {});
+
   res.status(201).json(order);
 });
 
@@ -670,6 +679,17 @@ exports.createRecurringOrder = asyncHandler(async (req, res) => {
     );
   }
 
+  sendOrderEmail(createdOrders[0], {
+    restaurantName: restaurant.name,
+    headline: "Recurring Delivery Series Created",
+    note: `${createdOrders.length} scheduled deliveries created (${frequency.replace("_", " ")}, ${templateSlot.label}).`,
+  }).catch(() => {});
+  sendOwnerOrderAlert(createdOrders[0], {
+    event: "new",
+    restaurant,
+    restaurantName: restaurant.name,
+  }).catch(() => {});
+
   res.status(201).json({ plan, orders: createdOrders, skippedDates });
 });
 
@@ -778,6 +798,14 @@ exports.rescheduleOrder = asyncHandler(async (req, res) => {
     message: `${order.customerName} moved delivery #${String(order._id).slice(-6)} to ${order.scheduledDate} (${order.scheduledTimeSlot}).`,
     data: { orderId: String(order._id), restaurantId: String(restaurant._id) },
   }).catch((err) => console.error("Notification failed:", err.message));
+
+  const existingQr = await findQr("order", order._id).catch(() => null);
+  sendOrderEmail(order, {
+    restaurantName: restaurant.name,
+    qr: existingQr,
+    headline: "Delivery Rescheduled",
+    note: `Your scheduled delivery has been updated to ${order.scheduledDate} (${order.scheduledTimeSlot}).`,
+  }).catch(() => {});
 
   res.json(order);
 });
@@ -994,6 +1022,13 @@ exports.updateOrder = asyncHandler(async (req, res) => {
     { path: "reservation", select: "date timeSlot startTime endTime tableNumber tableLabel" },
   ]);
 
+  sendOrderEmail(order, {
+    restaurantName: restaurant.name,
+    headline: "Order Updated",
+    note: "Your pending order details have been updated.",
+  }).catch(() => {});
+  sendOwnerOrderAlert(order, { event: "updated", restaurant, restaurantName: restaurant.name }).catch(() => {});
+
   res.json(order);
 });
 
@@ -1021,6 +1056,8 @@ exports.cancelOrder = asyncHandler(async (req, res) => {
 
   order.status = "Cancelled";
   await order.save();
+  onOrderStatusUpdated(order, "Cancelled").catch(() => {});
+  sendOwnerOrderAlert(order, { event: "cancelled" }).catch(() => {});
   res.json(order);
 });
 

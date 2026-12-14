@@ -14,6 +14,7 @@ app.use(express.json());
 // Serve uploaded dish images
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
+app.use("/api/auth", require("./routes/auth"));
 app.use("/api/restaurants", require("./routes/restaurants"));
 app.get("/api/venue", reservationController.getVenueConfig);
 app.use("/api/reservations", require("./routes/reservationRoutes"));
@@ -25,6 +26,7 @@ app.use("/api/orders", require("./routes/orderRoutes"));
 app.use("/api/calendar", require("./routes/calendarRoutes"));
 app.use("/api/qr", require("./routes/qrRoutes"));
 app.use("/api/weather", require("./routes/weatherRoutes")); // Weather Forecast feature
+app.use("/api/hype", require("./routes/hype"));
 app.use("/api", require("./routes/menuRoutes"));
 
 // Error handler: turns validation, cast, and HTTP errors into readable messages

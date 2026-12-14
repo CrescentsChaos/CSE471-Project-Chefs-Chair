@@ -27,5 +27,6 @@ router.put('/dishes/:id', ...ownerOnly, upload, dish.updateDish);
 router.delete('/dishes/:id', ...ownerOnly, dish.deleteDish);
 router.patch('/dishes/:id/availability', ...ownerOnly, dish.setAvailability);
 router.patch('/dishes/:id/special', ...ownerOnly, dish.setSpecial);
+router.patch('/restaurants/:restaurantId/dishes/:id/special', ...ownerOnly, dish.setSpecial);
 
 module.exports = router;

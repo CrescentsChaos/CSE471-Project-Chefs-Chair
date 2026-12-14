@@ -1,5 +1,5 @@
-// Server calls for Chef's Chair global Table Reservation & Venue module.
-// Follows the same devUser (x-user-id / x-user-role) header convention as menuApi.js.
+// Server calls for Chef's Chair Auth, Table Reservation, Waitlist, Orders, Addresses, and QR modules.
+import { loadAuthSession } from '../utils/authStorage';
 
 let devCustomer = { id: 'dev-customer', role: 'customer' };
 let devOwner = { id: 'dev-owner', role: 'owner' };
@@ -25,11 +25,17 @@ export const setDevOwner = (userOrId) => {
 };
 
 async function request(path, { method = 'GET', body, form, as = 'customer' } = {}) {
-  const actor = as === 'owner' ? devOwner : devCustomer;
-  const headers = {
-    'x-user-id': actor.id,
-    'x-user-role': actor.role,
-  };
+  const session = loadAuthSession();
+  const headers = {};
+  if (session.token && session.user) {
+    headers.Authorization = `Bearer ${session.token}`;
+    headers['x-user-id'] = String(session.user.id || session.user._id);
+    headers['x-user-role'] = session.user.role;
+  } else {
+    const actor = as === 'owner' ? devOwner : devCustomer;
+    headers['x-user-id'] = actor.id;
+    headers['x-user-role'] = actor.role;
+  }
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
@@ -43,6 +49,11 @@ async function request(path, { method = 'GET', body, form, as = 'customer' } = {
   if (!res.ok) throw new Error(data.message || 'Request failed');
   return data;
 }
+
+// Auth
+export const authRegister = (payload) => request('/auth/register', { method: 'POST', body: payload });
+export const authLogin = (payload) => request('/auth/login', { method: 'POST', body: payload });
+export const authMe = () => request('/auth/me');
 
 // Global Chef's Chair Venue Config
 export const fetchVenueConfig = () =>
@@ -163,6 +174,11 @@ export const updateRecurringPlanStatus = (planId, status) =>
 export const fetchCalendarStatus = () => request('/calendar/status');
 export const fetchCalendarAuthUrl = (email = '') =>
   request(`/calendar/auth-url${email ? `?email=${encodeURIComponent(email)}` : ''}`);
+
+// Hype Board (trending, specials, suggestions, reviews, favorites)
+export const fetchHypeBoard = () => request('/hype');
+export const submitDishReview = (payload) => request('/hype/reviews', { method: 'POST', body: payload });
+export const toggleFavorite = (payload) => request('/hype/favorites/toggle', { method: 'POST', body: payload });
 
 // Staff: verify a scanned QR code (checks in a reservation / confirms an order handover)
 export const verifyQr = (code) => request('/qr/verify', { method: 'POST', body: { code }, as: 'owner' });
