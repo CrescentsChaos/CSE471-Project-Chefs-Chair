@@ -5,6 +5,7 @@ const Waitlist = require("../models/Waitlist");
 const VenueConfig = require("../models/VenueConfig");
 const { findFreeTable, slotStartMs, todayLocal } = require("../utils/slots");
 const { createNotification } = require("./notifications");
+const { sendWaitlistOfferEmail } = require("./emailService");
 
 const OFFER_MINUTES = Number(process.env.WAITLIST_OFFER_MINUTES) || 15;
 const OFFER_MS = OFFER_MINUTES * 60 * 1000;
@@ -32,6 +33,7 @@ async function sendOffer(entry) {
       message: `Table ${entry.offeredTableLabel} on ${entry.date} at ${entry.startTime} is held for you for ${OFFER_MINUTES} minutes. Confirm it in My Reservations.`,
       data: { waitlistId: String(entry._id) },
     });
+    await sendWaitlistOfferEmail(entry, OFFER_MINUTES);
   } catch (err) {
     console.error("Could not create waitlist notification:", err.message);
   }

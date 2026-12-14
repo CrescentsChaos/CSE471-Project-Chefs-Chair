@@ -4,6 +4,7 @@ const Restaurant = require("../models/Restaurant");
 const { issueQr, findQr } = require("../utils/qr");
 const { createNotification } = require("./notifications");
 const { todayLocal } = require("../utils/slots");
+const emailService = require("./emailService");
 
 async function onReservationConfirmed(reservation) {
   const restaurant = reservation.restaurant
@@ -21,6 +22,14 @@ async function onReservationConfirmed(reservation) {
     data: { reservationId: String(reservation._id) },
   });
 
+  await emailService
+    .sendReservationEmail(reservation, {
+      qr,
+      headline: "Reservation Confirmed",
+      note: `Your table at ${name} is confirmed! Present the QR code below when you check in.`,
+    })
+    .catch((err) => console.error("Reservation confirmation email failed:", err.message));
+
   return qr;
 }
 
@@ -35,6 +44,15 @@ async function onOrderConfirmed(order) {
     message: `${name} accepted your order. The QR code is in My Orders.`,
     data: { orderId: String(order._id) },
   });
+
+  await emailService
+    .sendOrderEmail(order, {
+      restaurantName: name,
+      qr,
+      headline: "Order Confirmed",
+      note: `${name} accepted your order! Show the QR code below when receiving your order.`,
+    })
+    .catch((err) => console.error("Order confirmation email failed:", err.message));
 
   return qr;
 }
@@ -52,6 +70,19 @@ async function onRecurringSeriesStatusUpdated({ plan, restaurant, orders, status
     message,
     data: { recurringPlanId: String(plan._id) },
   });
+
+  if (orders.length > 0) {
+    const firstQr =
+      status === "Confirmed" ? await findQr("order", orders[0]._id).catch(() => null) : null;
+    await emailService
+      .sendOrderEmail(orders[0], {
+        restaurantName: name,
+        qr: firstQr,
+        headline: status === "Confirmed" ? "Recurring Deliveries Confirmed" : "Recurring Deliveries Declined",
+        note: message,
+      })
+      .catch((err) => console.error("Recurring series email failed:", err.message));
+  }
 }
 
 const ORDER_STATUS_MESSAGES = {
@@ -86,6 +117,16 @@ async function onOrderStatusUpdated(order, status) {
     message,
     data: { orderId: String(order._id), status },
   });
+
+  const qr = await findQr("order", order._id).catch(() => null);
+  await emailService
+    .sendOrderEmail(order, {
+      restaurantName: name,
+      qr,
+      headline: title,
+      note: message,
+    })
+    .catch((err) => console.error("Order status email failed:", err.message));
 }
 
 // Add `qr` ({ reference, image, used }) to Confirmed bookings in a list (used by the "my ..." endpoints).
@@ -106,6 +147,7 @@ async function attachQr(kind, docs) {
 }
 
 module.exports = {
+  ...emailService,
   onReservationConfirmed,
   onOrderConfirmed,
   onOrderStatusUpdated,

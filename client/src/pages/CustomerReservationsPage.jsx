@@ -11,6 +11,8 @@ import {
 } from '../api/reservationApi';
 import TableReservationModal from '../components/TableReservationModal.jsx';
 import QrCard from '../components/QrCard.jsx';
+import ReviewButton from '../reviews/ReviewButton.jsx';
+import { loadAuthSession } from '../utils/authStorage';
 
 function formatCountdown(ms) {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -208,6 +210,12 @@ export default function CustomerReservationsPage({ onOpenReserveModal, weatherRe
             </button>
           </div>
         )}
+
+        {r.status === 'Completed' && weatherRestaurantId && (
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <ReviewButton restaurantId={weatherRestaurantId} label="Rate & Review" />
+          </div>
+        )}
       </article>
     );
   };
@@ -226,24 +234,26 @@ export default function CustomerReservationsPage({ onOpenReserveModal, weatherRe
           </p>
         </div>
 
-        <form onSubmit={handleSwitchCustomer} className="flex items-center gap-2">
-          <label htmlFor="dev-customer-id" className="text-xs font-medium text-stone-500">
-            Dev Customer ID:
-          </label>
-          <input
-            id="dev-customer-id"
-            type="text"
-            value={customerIdInput}
-            onChange={(e) => setCustomerIdInput(e.target.value)}
-            className="w-36 rounded-md border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-900"
-          />
-          <button
-            type="submit"
-            className="rounded-md border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
-          >
-            Switch
-          </button>
-        </form>
+        {!loadAuthSession().user && (
+          <form onSubmit={handleSwitchCustomer} className="flex items-center gap-2">
+            <label htmlFor="dev-customer-id" className="text-xs font-medium text-stone-500">
+              Dev Customer ID:
+            </label>
+            <input
+              id="dev-customer-id"
+              type="text"
+              value={customerIdInput}
+              onChange={(e) => setCustomerIdInput(e.target.value)}
+              className="w-36 rounded-md border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-900"
+            />
+            <button
+              type="submit"
+              className="rounded-md border border-stone-300 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 hover:bg-stone-100"
+            >
+              Switch
+            </button>
+          </form>
+        )}
       </div>
 
       {notice && (

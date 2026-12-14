@@ -55,6 +55,17 @@ export default function DishCard({ dish, mode = 'customer', onEdit, onDelete, on
             >
               {SPECIAL_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
+            <button
+              type="button"
+              onClick={() => onSpecial(dish, dish.specialType === 'none' ? 'daily' : 'none')}
+              className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold transition ${
+                dish.specialType === 'none'
+                  ? 'border-saffron bg-saffron-soft text-saffron hover:bg-amber-100'
+                  : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-100'
+              }`}
+            >
+              {dish.specialType === 'none' ? 'Mark as Special' : 'Unmark Special'}
+            </button>
             <button className="btn-danger" onClick={() => onDelete(dish)}>Delete</button>
           </div>
         )}

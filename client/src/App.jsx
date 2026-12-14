@@ -16,7 +16,11 @@ import OwnerOrdersPage from "./pages/OwnerOrdersPage.jsx";
 import ScanPage from "./pages/ScanPage.jsx";
 import WeatherPage from "./weather/WeatherPage.jsx"; // Weather feature
 import NotificationBell from "./components/NotificationBell.jsx";
+import AuthPage from "./pages/AuthPage.jsx";
+import HypeBoardPage from "./pages/HypeBoardPage.jsx";
 import { BRAND } from "./constants";
+import { authMe } from "./api/reservationApi";
+import { AUTH_EVENT, clearAuthSession, loadAuthSession } from "./utils/authStorage";
 import {
   CART_EVENT,
   clearCart,
@@ -32,7 +36,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(null); // null = closed, {} = new, {...} = edit
-  const [modeFilter, setModeFilter] = useState("all"); // 'all' | 'customer' | 'owner'
+  const [authSession, setAuthSession] = useState(() => loadAuthSession());
 
   // Active sub-page views:
   // null -> dashboard
@@ -49,6 +53,7 @@ export default function App() {
   const [cart, setCart] = useState(() => loadCart());
   const [cartOpen, setCartOpen] = useState(false);
   const [globalCheckoutOpen, setGlobalCheckoutOpen] = useState(false);
+  const [checkoutRewards, setCheckoutRewards] = useState(null);
   const [calendarBanner, setCalendarBanner] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const cal = params.get("calendar");
@@ -75,12 +80,44 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const syncAuth = (e) => setAuthSession(e.detail || loadAuthSession());
+    window.addEventListener(AUTH_EVENT, syncAuth);
+    return () => window.removeEventListener(AUTH_EVENT, syncAuth);
+  }, []);
+
+  useEffect(() => {
+    const current = loadAuthSession();
+    if (!current.token) return;
+    authMe()
+      .then((res) => {
+        if (res?.user) setAuthSession((prev) => ({ ...prev, user: res.user }));
+      })
+      .catch(() => {
+        clearAuthSession();
+        setAuthSession({ token: "", user: null });
+      });
+  }, []);
+
+  useEffect(() => {
     const syncCart = (e) => setCart(e.detail || loadCart());
     window.addEventListener(CART_EVENT, syncCart);
     return () => window.removeEventListener(CART_EVENT, syncCart);
   }, []);
 
   const cartCount = getCartCount(cart);
+  const currentUser = authSession?.user || null;
+  const userRole = currentUser?.role || null;
+  const isCustomer = userRole === "customer";
+  const isOwner = userRole === "owner";
+
+  const handleLogout = () => {
+    clearAuthSession();
+    setAuthSession({ token: "", user: null });
+    setActiveView(null);
+    setReserveModalOpen(false);
+    setCartOpen(false);
+    setGlobalCheckoutOpen(false);
+  };
 
   const handleSave = async (data) => {
     if (data._id) {
@@ -110,6 +147,7 @@ export default function App() {
   const openReserveModal = () => setReserveModalOpen(true);
   const openMyOrders = () => setActiveView({ type: "my-orders" });
   const openMyAddresses = () => setActiveView({ type: "my-addresses" });
+  const openHype = () => setActiveView({ type: "hype" });
   const openScan = () => setActiveView({ type: "scan" });
   const openWeather = () => central && setActiveView({ type: "weather", restaurant: central });
 
@@ -121,13 +159,27 @@ export default function App() {
     if (v.type === "owner-reservations") return "Chef's Chair · Tables & Reservations";
     if (v.type === "my-orders") return "My Orders";
     if (v.type === "my-addresses") return "My Delivery Addresses";
+    if (v.type === "hype") return "Hype Board";
     if (v.type === "rewards") return "Rewards & Discounts";
     if (v.type === "scan") return "Scan QR";
     if (v.type === "weather") return "Rooftop Weather";
     return v.restaurant.name;
   };
 
-  // Sub-pages: Menu, My Reservations, Owner Tables & Reservations, Orders, Scan, Weather
+  if (!currentUser || !authSession?.token) {
+    return (
+      <AuthPage
+        restaurants={restaurants}
+        onAuthenticated={(session) => {
+          setAuthSession(session);
+          setActiveView(window.location.hash === "#scan" && session.user?.role === "owner" ? { type: "scan" } : null);
+          api.getRestaurants().then(setRestaurants).catch(() => {});
+        }}
+      />
+    );
+  }
+
+  // Sub-pages: strictly scoped to customer OR owner based on signed-in role
   if (activeView) {
     return (
       <div className="min-h-screen bg-stone-50 text-stone-900">
@@ -158,8 +210,14 @@ export default function App() {
 
             {activeView.type === "menu" && (
               <>
-                {activeView.mode === "customer" && (
+                {isCustomer && (
                   <>
+                    <button
+                      onClick={openHype}
+                      className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-white shadow-sm transition hover:bg-amber-600"
+                    >
+                      Hype Board
+                    </button>
                     <button
                       onClick={openReserveModal}
                       className="rounded-md bg-pine px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-white shadow-sm transition hover:bg-pine-dark"
@@ -192,7 +250,7 @@ export default function App() {
                     </button>
                   </>
                 )}
-                {activeView.mode === "owner" && (
+                {isOwner && (
                   <>
                     <button
                       onClick={openOwnerReservations}
@@ -213,26 +271,6 @@ export default function App() {
                     </button>
                   </>
                 )}
-                <button
-                  onClick={() => setActiveView({ ...activeView, mode: "customer" })}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition ${
-                    activeView.mode === "customer"
-                      ? "bg-emerald-800 text-white shadow-sm"
-                      : "bg-stone-100 text-stone-600 hover:bg-stone-200"
-                  }`}
-                >
-                  Customer View
-                </button>
-                <button
-                  onClick={() => setActiveView({ ...activeView, mode: "owner" })}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition ${
-                    activeView.mode === "owner"
-                      ? "bg-emerald-800 text-white shadow-sm"
-                      : "bg-stone-100 text-stone-600 hover:bg-stone-200"
-                  }`}
-                >
-                  Owner View
-                </button>
               </>
             )}
 
@@ -260,22 +298,45 @@ export default function App() {
               </button>
             )}
 
-            {["my-reservations", "my-orders", "my-addresses", "weather"].includes(activeView.type) && (
-              <button
-                onClick={() => setCartOpen(true)}
-                className="rounded-md border border-pine bg-pine-soft px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-pine-dark transition hover:bg-pine hover:text-white"
-              >
-                Cart ({cartCount})
-              </button>
+            {["my-reservations", "my-orders", "my-addresses", "weather", "hype", "rewards"].includes(activeView.type) && isCustomer && (
+              <>
+                <button
+                  onClick={openHype}
+                  className={`rounded-md border px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition ${
+                    activeView.type === "hype"
+                      ? "border-amber-400 bg-amber-100 text-amber-900"
+                      : "border-stone-300 bg-white text-stone-700 hover:bg-stone-100"
+                  }`}
+                >
+                  Hype Board
+                </button>
+                <button
+                  onClick={() => setCartOpen(true)}
+                  className="rounded-md border border-pine bg-pine-soft px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-pine-dark transition hover:bg-pine hover:text-white"
+                >
+                  Cart ({cartCount})
+                </button>
+              </>
             )}
 
             <NotificationBell onOpenItem={openNotification} />
+
+            <span className="rounded-full border border-stone-200 bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">
+              {currentUser.name} · {isOwner ? "Owner" : "Customer"}
+            </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-red-700 transition hover:bg-red-50"
+            >
+              Logout
+            </button>
           </div>
         </header>
 
         <main className="p-4 md:p-8">
           {activeView.type === "menu" &&
-            (activeView.mode === "customer" ? (
+            (isCustomer ? (
               <CustomerMenuPage restaurantId={activeView.restaurant._id} onViewMyOrders={openMyOrders} />
             ) : (
               <OwnerMenuPage restaurantId={activeView.restaurant._id} />
@@ -291,11 +352,21 @@ export default function App() {
           )}
           {activeView.type === "my-orders" && <CustomerOrdersPage />}
           {activeView.type === "my-addresses" && <CustomerAddressesPage />}
-          {activeView.type === "rewards" && <RewardsPage restaurants={restaurants} />}
+          {activeView.type === "rewards" && (
+            <RewardsPage restaurants={restaurants} userRole={userRole} />
+          )}
           {activeView.type === "owner-orders" && <OwnerOrdersPage restaurant={activeView.restaurant} />}
           {activeView.type === "scan" && <ScanPage />}
           {activeView.type === "weather" && (
             <WeatherPage restaurant={activeView.restaurant} onReserve={openReserveModal} />
+          )}
+          {activeView.type === "hype" && (
+            <HypeBoardPage
+              onOpenRestaurantMenu={(resId) => {
+                const target = restaurants.find((r) => String(r._id) === String(resId));
+                if (target) setActiveView({ type: "menu", restaurant: target, mode: "customer" });
+              }}
+            />
           )}
         </main>
 
@@ -319,8 +390,9 @@ export default function App() {
               setCartOpen(false);
               if (target) setActiveView({ type: "menu", restaurant: target, mode: "customer" });
             }}
-            onCheckout={() => {
+            onCheckout={(appliedRewards) => {
               setCartOpen(false);
+              setCheckoutRewards(appliedRewards || null);
               setGlobalCheckoutOpen(true);
             }}
           />
@@ -331,6 +403,7 @@ export default function App() {
             restaurantId={cart.restaurantId}
             restaurantName={cart.restaurantName}
             cart={cart.items}
+            initialRewards={checkoutRewards}
             onChangeQty={(dishId, delta) => {
               const dish = cart.items.find((i) => String(i.dish._id) === String(dishId))?.dish;
               if (dish) setCart(upsertCartItem(cart, { restaurantId: cart.restaurantId, restaurantName: cart.restaurantName, dish, delta }));
@@ -347,8 +420,8 @@ export default function App() {
     );
   }
 
-  const showCustomerNav = modeFilter === "all" || modeFilter === "customer";
-  const showOwnerNav = modeFilter === "all" || modeFilter === "owner";
+  const showCustomerNav = isCustomer;
+  const showOwnerNav = isOwner;
 
   // Default restaurant dashboard
   return (
@@ -362,27 +435,6 @@ export default function App() {
         </div>
 
         <div className="top-actions">
-          <div className="inline-flex rounded-lg border border-stone-300 bg-white p-0.5 text-xs font-semibold">
-            {[
-              { id: "all", label: "All" },
-              { id: "customer", label: "Customer Mode" },
-              { id: "owner", label: "Owner Mode" },
-            ].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setModeFilter(m.id)}
-                className={`rounded-md px-2.5 py-1.5 transition ${
-                  modeFilter === m.id
-                    ? "bg-pine text-white"
-                    : "text-stone-600 hover:bg-stone-100"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-
           {showCustomerNav && (
             <>
               <button
@@ -391,6 +443,13 @@ export default function App() {
                 onClick={openReserveModal}
               >
                 Reserve a Table
+              </button>
+              <button
+                type="button"
+                className="rounded-lg bg-amber-500 px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-600"
+                onClick={openHype}
+              >
+                Hype Board
               </button>
               <button className="btn" onClick={openMyReservations}>
                 My Reservations
@@ -421,6 +480,9 @@ export default function App() {
               <button className="btn" onClick={openOwnerReservations}>
                 Manage Tables & Reservations
               </button>
+              <button className="btn" onClick={() => setActiveView({ type: "rewards" })}>
+                Rewards &amp; Discounts
+              </button>
               <button className="btn" onClick={openScan}>
                 Scan QR
               </button>
@@ -429,6 +491,17 @@ export default function App() {
               </button>
             </>
           )}
+
+          <span className="rounded-full border border-stone-300 bg-white/95 px-3 py-1.5 text-xs font-semibold text-stone-800">
+            {currentUser.name} · {isOwner ? "Owner" : "Customer"}
+          </span>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+          >
+            Logout
+          </button>
         </div>
       </header>
       </section>
@@ -473,7 +546,7 @@ export default function App() {
             <RestaurantCard
               key={r._id}
               restaurant={r}
-              mode={modeFilter}
+              mode={userRole}
               onEdit={() => setEditing(r)}
               onDelete={() => handleDelete(r._id)}
               onViewMenu={(res) => setActiveView({ type: "menu", restaurant: res, mode: "customer" })}
@@ -508,8 +581,9 @@ export default function App() {
             setCartOpen(false);
             if (target) setActiveView({ type: "menu", restaurant: target, mode: "customer" });
           }}
-          onCheckout={() => {
+          onCheckout={(appliedRewards) => {
             setCartOpen(false);
+            setCheckoutRewards(appliedRewards || null);
             setGlobalCheckoutOpen(true);
           }}
         />
@@ -520,6 +594,7 @@ export default function App() {
           restaurantId={cart.restaurantId}
           restaurantName={cart.restaurantName}
           cart={cart.items}
+          initialRewards={checkoutRewards}
           onChangeQty={(dishId, delta) => {
             const dish = cart.items.find((i) => String(i.dish._id) === String(dishId))?.dish;
             if (dish) setCart(upsertCartItem(cart, { restaurantId: cart.restaurantId, restaurantName: cart.restaurantName, dish, delta }));

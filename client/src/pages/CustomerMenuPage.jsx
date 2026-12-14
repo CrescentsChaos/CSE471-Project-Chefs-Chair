@@ -4,6 +4,7 @@ import { CURRENCY, DIETARY_TAGS } from '../constants';
 import DishCard from '../components/DishCard';
 import OrderModal from '../components/OrderModal';
 import CartDrawer from '../components/CartDrawer';
+import ReviewButton from '../reviews/ReviewButton.jsx';
 import {
   CART_EVENT,
   clearCart,
@@ -27,6 +28,7 @@ export default function CustomerMenuPage({ restaurantId, onViewMyOrders }) {
   const [cart, setCart] = useState(() => loadCart());
   const [cartOpen, setCartOpen] = useState(false);
   const [ordering, setOrdering] = useState(false);
+  const [checkoutRewards, setCheckoutRewards] = useState(null);
   const [pendingSwitchDish, setPendingSwitchDish] = useState(null);
 
   useEffect(() => {
@@ -104,7 +106,10 @@ export default function CustomerMenuPage({ restaurantId, onViewMyOrders }) {
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-3xl">{menu.restaurant.name}</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="font-display text-3xl">{menu.restaurant.name}</h1>
+          <ReviewButton restaurantId={restaurantId} owner={false} />
+        </div>
         {cartCount > 0 && (
           <button
             type="button"
@@ -221,8 +226,9 @@ export default function CustomerMenuPage({ restaurantId, onViewMyOrders }) {
           onSetQuantity={(dishId, qty) => setCart(setCartItemQuantity(cart, dishId, qty))}
           onSetInstructions={(dishId, text) => setCart(setCartItemInstructions(cart, dishId, text))}
           onClearCart={() => setCart(clearCart())}
-          onCheckout={() => {
+          onCheckout={(appliedRewards) => {
             setCartOpen(false);
+            setCheckoutRewards(appliedRewards || null);
             if (sameRestaurantCart) {
               setOrdering(true);
             }
@@ -235,6 +241,7 @@ export default function CustomerMenuPage({ restaurantId, onViewMyOrders }) {
           restaurantId={restaurantId}
           restaurantName={menu.restaurant.name}
           cart={activeCartItems}
+          initialRewards={checkoutRewards}
           onChangeQty={changeQty}
           onSetQuantity={(dishId, qty) => setCart(setCartItemQuantity(cart, dishId, qty))}
           onSetInstructions={(dishId, text) => setCart(setCartItemInstructions(cart, dishId, text))}

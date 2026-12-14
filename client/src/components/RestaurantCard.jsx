@@ -3,7 +3,7 @@ import ReviewButton from "../reviews/ReviewButton.jsx";
 
 export default function RestaurantCard({
   restaurant: r,
-  mode = "all",
+  mode = "customer",
   onEdit,
   onDelete,
   onViewMenu,
@@ -13,8 +13,8 @@ export default function RestaurantCard({
   const [confirming, setConfirming] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const site = r.website && (r.website.startsWith("http") ? r.website : `https://${r.website}`);
-  const showCustomerActions = mode === "all" || mode === "customer";
-  const showOwnerActions = mode === "all" || mode === "owner";
+  const showCustomerActions = mode === "customer";
+  const showOwnerActions = mode === "owner";
 
   return (
     <article className={`card ${r.isCentral ? "card-central" : ""}`}>

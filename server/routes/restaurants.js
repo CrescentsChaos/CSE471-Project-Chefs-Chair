@@ -1,6 +1,7 @@
 const express = require("express");
 const Restaurant = require("../models/Restaurant");
 const { asyncHandler, httpError } = require("../utils/helpers");
+const { verifyAuthToken } = require("../middleware/auth");
 const geocoding = require("../services/geocoding");
 const { validCoords } = require("../utils/geo");
 
@@ -48,6 +49,19 @@ router.post(
     const payload = { ...req.body };
     delete payload.isCentral; // Central venue record is managed by the server
     cleanDeliveryFields(payload);
+    const authHeader = req.headers.authorization || "";
+    if (authHeader.startsWith("Bearer ")) {
+      try {
+        const caller = verifyAuthToken(authHeader.slice(7).trim());
+        if (caller.role === "owner") {
+          if (/^[0-9a-fA-F]{24}$/.test(String(caller.id))) payload.owner = caller.id;
+          if (caller.email && !payload.ownerEmail) payload.ownerEmail = caller.email.toLowerCase();
+          if (caller.email && !payload.email) payload.email = caller.email.toLowerCase();
+        }
+      } catch {
+        /* ignore invalid optional header on create */
+      }
+    }
     if ((payload.latitude === undefined || payload.latitude === null) && payload.location) {
       const found = await geocodeLocation(payload.location);
       if (found) Object.assign(payload, { latitude: found.latitude, longitude: found.longitude });

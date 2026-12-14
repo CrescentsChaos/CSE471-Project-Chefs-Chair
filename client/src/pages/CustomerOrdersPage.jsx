@@ -12,6 +12,7 @@ import {
 import QrCard from '../components/QrCard.jsx';
 import DeliveryAddressChooser from '../components/DeliveryAddressChooser.jsx';
 import EditOrderModal from '../components/EditOrderModal.jsx';
+import ReviewButton from '../reviews/ReviewButton.jsx';
 
 function getTodayLocal() {
   const now = new Date();
@@ -379,6 +380,12 @@ export default function CustomerOrdersPage() {
                     {o.deliveryFee} · {o.distanceKm} km from the restaurant
                   </p>
                 )}
+                {o.discount > 0 && (
+                  <p className="text-xs font-medium text-emerald-700">
+                    Discount &amp; rewards applied: −{CURRENCY}
+                    {o.discount}
+                  </p>
+                )}
 
                 <p className="text-xs text-stone-600">
                   {o.fulfillment === 'delivery'
@@ -479,13 +486,20 @@ export default function CustomerOrdersPage() {
                   )}
 
                   {['Delivered', 'Completed'].includes(o.status) && (
-                    <button
-                      type="button"
-                      onClick={() => handleReceipt(o)}
-                      className="rounded-md border border-pine bg-pine-soft px-3 py-1.5 text-sm font-medium text-pine-dark hover:bg-pine hover:text-white"
-                    >
-                      Download Receipt (PDF)
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleReceipt(o)}
+                        className="rounded-md border border-pine bg-pine-soft px-3 py-1.5 text-sm font-medium text-pine-dark hover:bg-pine hover:text-white"
+                      >
+                        Download Receipt (PDF)
+                      </button>
+                      <ReviewButton
+                        restaurantId={o.restaurant?._id || o.restaurant}
+                        dishes={o.items}
+                        label="Rate & Review"
+                      />
+                    </>
                   )}
 
                   {isLockedActive && (

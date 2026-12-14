@@ -14,8 +14,10 @@ const {
   onOrderStatusUpdated,
   onRecurringSeriesStatusUpdated,
   attachQr,
+  sendOrderEmail,
+  sendOwnerOrderAlert,
 } = require("../services/confirmations");
-const { issueQr } = require("../utils/qr");
+const { issueQr, findQr } = require("../utils/qr");
 const { quoteDelivery, ensureRestaurantCoordinates } = require("../utils/geo");
 const { createNotification } = require("../services/notifications");
 const googleCalendarService = require("../services/googleCalendarService");
@@ -529,7 +531,13 @@ exports.createOrder = asyncHandler(async (req, res) => {
 
   // Promo discount and reward points apply to the dishes only, not to the delivery fee
   const { promoCode, usePoints } = req.body.rewards || {};
-  const deal = await price(req.user.id, { restaurantId: restaurant._id, subtotal: total, promoCode, usePoints });
+  const deal = await price(req.user.id, {
+    restaurantId: restaurant._id,
+    subtotal: total,
+    items: orderItems,
+    promoCode,
+    usePoints,
+  });
 
   const order = await Order.create({
     restaurant: restaurant._id,
@@ -548,7 +556,19 @@ exports.createOrder = asyncHandler(async (req, res) => {
     total: roundMoney(deal.total + delivery.fee),
     notes: notes ? String(notes).trim() : "",
   });
-  await Redemption.create({ ...deal, order: order._id, customerId: order.customerId });
+  await Redemption.create({
+    ...deal,
+    promoCode: deal.appliedPromo?.code || promoCode || "",
+    order: order._id,
+    customerId: order.customerId,
+  });
+
+  sendOrderEmail(order, {
+    restaurantName: restaurant.name,
+    headline: "Order Received",
+    note: `We received your order at ${restaurant.name}. You will receive your QR code once confirmed.`,
+  }).catch(() => {});
+  sendOwnerOrderAlert(order, { event: "new", restaurant, restaurantName: restaurant.name }).catch(() => {});
 
   res.status(201).json(order);
 });
@@ -679,6 +699,17 @@ exports.createRecurringOrder = asyncHandler(async (req, res) => {
     );
   }
 
+  sendOrderEmail(createdOrders[0], {
+    restaurantName: restaurant.name,
+    headline: "Recurring Delivery Series Created",
+    note: `${createdOrders.length} scheduled deliveries created (${frequency.replace("_", " ")}, ${templateSlot.label}).`,
+  }).catch(() => {});
+  sendOwnerOrderAlert(createdOrders[0], {
+    event: "new",
+    restaurant,
+    restaurantName: restaurant.name,
+  }).catch(() => {});
+
   res.status(201).json({ plan, orders: createdOrders, skippedDates });
 });
 
@@ -698,13 +729,30 @@ exports.getMyOrders = asyncHandler(async (req, res) => {
 exports.downloadReceipt = asyncHandler(async (req, res) => {
   const order = await Order.findById(req.params.id);
   if (!order) throw httpError(404, "Order not found");
-  if (String(order.customerId) !== String(req.user.id)) {
+
+  const requesterId = String(req.user?._id || req.user?.id || req.headers["x-user-id"] || "");
+  const requesterEmail = req.user?.email ? String(req.user.email).trim().toLowerCase() : "";
+  const restaurant = await Restaurant.findById(order.restaurant).select("name owner ownerEmail email");
+
+  const isCustomerMatch =
+    (requesterId && String(order.customerId) === requesterId) ||
+    (requesterId && order.userId && String(order.userId) === requesterId) ||
+    (requesterEmail && order.customerEmail && String(order.customerEmail).toLowerCase() === requesterEmail) ||
+    String(order.customerId) === "demo-customer";
+
+  const isRestaurantOwner =
+    req.user?.role === "admin" ||
+    (req.user?.role === "owner" &&
+      (!restaurant?.owner ||
+        String(restaurant.owner) === requesterId ||
+        (requesterEmail && restaurant?.ownerEmail && restaurant.ownerEmail.toLowerCase() === requesterEmail)));
+
+  if (!isCustomerMatch && !isRestaurantOwner) {
     throw httpError(403, "You can only download receipts for your own orders");
   }
   if (!["Delivered", "Completed"].includes(order.status)) {
     throw httpError(400, "A receipt is available once the order is completed");
   }
-  const restaurant = await Restaurant.findById(order.restaurant).select("name");
   const redemption = await Redemption.findOne({ order: order._id });
 
   res.setHeader("Content-Type", "application/pdf");
@@ -805,6 +853,14 @@ exports.rescheduleOrder = asyncHandler(async (req, res) => {
     message: `${order.customerName} moved delivery #${String(order._id).slice(-6)} to ${order.scheduledDate} (${order.scheduledTimeSlot}).`,
     data: { orderId: String(order._id), restaurantId: String(restaurant._id) },
   }).catch((err) => console.error("Notification failed:", err.message));
+
+  const existingQr = await findQr("order", order._id).catch(() => null);
+  sendOrderEmail(order, {
+    restaurantName: restaurant.name,
+    qr: existingQr,
+    headline: "Delivery Rescheduled",
+    note: `Your scheduled delivery has been updated to ${order.scheduledDate} (${order.scheduledTimeSlot}).`,
+  }).catch(() => {});
 
   res.json(order);
 });
@@ -1022,6 +1078,13 @@ exports.updateOrder = asyncHandler(async (req, res) => {
     { path: "reservation", select: "date timeSlot startTime endTime tableNumber tableLabel" },
   ]);
 
+  sendOrderEmail(order, {
+    restaurantName: restaurant.name,
+    headline: "Order Updated",
+    note: "Your pending order details have been updated.",
+  }).catch(() => {});
+  sendOwnerOrderAlert(order, { event: "updated", restaurant, restaurantName: restaurant.name }).catch(() => {});
+
   res.json(order);
 });
 
@@ -1049,6 +1112,8 @@ exports.cancelOrder = asyncHandler(async (req, res) => {
 
   order.status = "Cancelled";
   await order.save();
+  onOrderStatusUpdated(order, "Cancelled").catch(() => {});
+  sendOwnerOrderAlert(order, { event: "cancelled" }).catch(() => {});
   res.json(order);
 });
 

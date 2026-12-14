@@ -94,16 +94,19 @@ exports.setAvailability = asyncHandler(async (req, res) => {
   res.json(dish);
 });
 
-// PATCH /api/dishes/:id/special   body: { specialType: 'none' | 'daily' | 'seasonal' }
+// PATCH /api/dishes/:id/special  and  PATCH /api/restaurants/:restaurantId/dishes/:id/special
 exports.setSpecial = asyncHandler(async (req, res) => {
-  const { specialType } = req.body;
-  if (!SPECIAL_TYPES.includes(specialType)) throw httpError(400, 'specialType must be none, daily or seasonal');
-
   const dish = await Dish.findById(req.params.id);
   if (!dish) throw httpError(404, 'Dish not found');
   await assertRestaurantOwner(dish.restaurant, req.user);
 
-  dish.specialType = specialType;
+  const requested = req.body.specialType;
+  if (requested !== undefined) {
+    if (!SPECIAL_TYPES.includes(requested)) throw httpError(400, 'specialType must be none, daily or seasonal');
+    dish.specialType = requested;
+  } else {
+    dish.specialType = dish.specialType === 'none' ? 'daily' : 'none';
+  }
   await dish.save();
   res.json(dish);
 });
