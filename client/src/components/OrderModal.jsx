@@ -11,6 +11,7 @@ import {
   saveProfile,
 } from '../api/reservationApi';
 import DeliveryAddressChooser from './DeliveryAddressChooser.jsx';
+import CheckoutRewards from '../rewards/CheckoutRewards';
 
 const WEEKDAYS = [
   { value: 0, label: 'Sun' },
@@ -60,6 +61,7 @@ export default function OrderModal({
   restaurantId,
   restaurantName,
   cart,
+  initialRewards = null,
   onChangeQty,
   onSetQuantity,
   onSetInstructions,
@@ -90,6 +92,10 @@ export default function OrderModal({
   // Saved delivery address + its distance / delivery fee for this restaurant (from DeliveryAddressChooser)
   const [addressId, setAddressId] = useState('');
   const [addressQuote, setAddressQuote] = useState(null);
+  const [rewards, setRewards] = useState(
+    () => initialRewards || { promoCode: '', usePoints: false }
+  );
+  const [rewardQuote, setRewardQuote] = useState(null);
   const handleAddressChange = useCallback((id, quote) => {
     setAddressId(id);
     setAddressQuote(quote);
@@ -168,7 +174,12 @@ export default function OrderModal({
   const seatDelivery = fulfillment === 'delivery' && deliveryMode === 'asap' && Boolean(reservationId);
   const needsAddress = fulfillment === 'delivery' && !seatDelivery;
   const deliveryFee = needsAddress && addressQuote?.withinRadius ? addressQuote.deliveryFee : 0;
-  const grandTotal = total + deliveryFee;
+  const isRecurringDelivery = fulfillment === 'delivery' && deliveryMode === 'recurring';
+  const totalDiscount =
+    !isRecurringDelivery && rewardQuote
+      ? Math.round((rewardQuote.promoDiscount + rewardQuote.pointsDiscount) * 100) / 100
+      : 0;
+  const grandTotal = Math.max(0, Math.round((total - totalDiscount) * 100) / 100) + deliveryFee;
   const recurringPreviewCount = useMemo(
     () =>
       deliveryMode === 'recurring'
@@ -267,6 +278,7 @@ export default function OrderModal({
           deliveryType: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? 'scheduled' : 'asap',
           reservationId: selectedReservation,
           addressId: needsAddress ? addressId : undefined,
+          rewards,
           scheduledDate: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? scheduledDate : undefined,
           slotStartTime: fulfillment === 'delivery' && deliveryMode === 'scheduled' ? selectedSlotStart : undefined,
         });
@@ -426,6 +438,18 @@ export default function OrderModal({
                   </span>
                 </li>
               )}
+              {totalDiscount > 0 && (
+                <li className="flex justify-between px-3 py-2 text-sm font-medium text-emerald-700">
+                  <span>
+                    Discount &amp; Rewards
+                    {rewardQuote?.appliedPromo?.code ? ` (${rewardQuote.appliedPromo.code})` : ''}
+                  </span>
+                  <span>
+                    −{CURRENCY}
+                    {totalDiscount}
+                  </span>
+                </li>
+              )}
               <li className="flex items-center justify-between bg-stone-50 px-3 py-2 text-sm font-semibold">
                 <div className="flex items-center gap-3">
                   <span>Total{deliveryMode === 'recurring' && fulfillment === 'delivery' ? ' (per delivery)' : ''}</span>
@@ -445,6 +469,18 @@ export default function OrderModal({
                 </span>
               </li>
             </ul>
+
+            {!(fulfillment === 'delivery' && deliveryMode === 'recurring') && (
+              <CheckoutRewards
+                restaurantId={restaurantId}
+                subtotal={total}
+                items={cart}
+                deliveryFee={deliveryFee}
+                value={rewards}
+                onChange={setRewards}
+                onQuote={setRewardQuote}
+              />
+            )}
 
             <fieldset className="space-y-2">
               <legend className="text-xs font-semibold uppercase tracking-wider text-stone-500">

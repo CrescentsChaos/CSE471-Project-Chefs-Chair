@@ -1,8 +1,6 @@
 // ALL server calls for the menu module live here.
 // Components never call fetch directly, so if a URL changes you only edit this file.
 
-// Dev-only "logged in user". When real login exists, replace the headers below
-// with:  Authorization: `Bearer ${token}`
 import { getAuthHeaders } from '../utils/authStorage';
 
 let devUser = { id: "dev-owner", role: "owner" };

@@ -21,6 +21,9 @@ const { issueQr, findQr } = require("../utils/qr");
 const { quoteDelivery, ensureRestaurantCoordinates } = require("../utils/geo");
 const { createNotification } = require("../services/notifications");
 const googleCalendarService = require("../services/googleCalendarService");
+const { price } = require("../services/rewards");
+const { Redemption } = require("../models/Rewards");
+const { writeReceipt, receiptNumber } = require("../services/receipt");
 
 const MAX_QTY_PER_DISH = 20;
 const MAX_RECURRING_OCCURRENCES = 30;
@@ -526,6 +529,16 @@ exports.createOrder = asyncHandler(async (req, res) => {
     };
   }
 
+  // Promo discount and reward points apply to the dishes only, not to the delivery fee
+  const { promoCode, usePoints } = req.body.rewards || {};
+  const deal = await price(req.user.id, {
+    restaurantId: restaurant._id,
+    subtotal: total,
+    items: orderItems,
+    promoCode,
+    usePoints,
+  });
+
   const order = await Order.create({
     restaurant: restaurant._id,
     reservation: reservation ? reservation._id : null,
@@ -539,8 +552,15 @@ exports.createOrder = asyncHandler(async (req, res) => {
     items: orderItems,
     subtotal: total,
     deliveryFee: delivery.fee,
-    total: roundMoney(total + delivery.fee),
+    discount: roundMoney(deal.promoDiscount + deal.pointsDiscount),
+    total: roundMoney(deal.total + delivery.fee),
     notes: notes ? String(notes).trim() : "",
+  });
+  await Redemption.create({
+    ...deal,
+    promoCode: deal.appliedPromo?.code || promoCode || "",
+    order: order._id,
+    customerId: order.customerId,
   });
 
   sendOrderEmail(order, {
@@ -705,6 +725,41 @@ exports.getMyOrders = asyncHandler(async (req, res) => {
   res.json(orders);
 });
 
+// GET /api/orders/:id/receipt   (customer downloads the PDF receipt of a finished order, any number of times)
+exports.downloadReceipt = asyncHandler(async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  if (!order) throw httpError(404, "Order not found");
+
+  const requesterId = String(req.user?._id || req.user?.id || req.headers["x-user-id"] || "");
+  const requesterEmail = req.user?.email ? String(req.user.email).trim().toLowerCase() : "";
+  const restaurant = await Restaurant.findById(order.restaurant).select("name owner ownerEmail email");
+
+  const isCustomerMatch =
+    (requesterId && String(order.customerId) === requesterId) ||
+    (requesterId && order.userId && String(order.userId) === requesterId) ||
+    (requesterEmail && order.customerEmail && String(order.customerEmail).toLowerCase() === requesterEmail) ||
+    String(order.customerId) === "demo-customer";
+
+  const isRestaurantOwner =
+    req.user?.role === "admin" ||
+    (req.user?.role === "owner" &&
+      (!restaurant?.owner ||
+        String(restaurant.owner) === requesterId ||
+        (requesterEmail && restaurant?.ownerEmail && restaurant.ownerEmail.toLowerCase() === requesterEmail)));
+
+  if (!isCustomerMatch && !isRestaurantOwner) {
+    throw httpError(403, "You can only download receipts for your own orders");
+  }
+  if (!["Delivered", "Completed"].includes(order.status)) {
+    throw httpError(400, "A receipt is available once the order is completed");
+  }
+  const redemption = await Redemption.findOne({ order: order._id });
+
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="receipt-${receiptNumber(order)}.pdf"`);
+  writeReceipt(res, { order, restaurantName: restaurant ? restaurant.name : "Restaurant", redemption });
+});
+
 // GET /api/orders/recurring/my   (customer)
 exports.getMyRecurringPlans = asyncHandler(async (req, res) => {
   const plans = await RecurringOrderPlan.find({ customerId: String(req.user.id) })
@@ -778,7 +833,7 @@ exports.rescheduleOrder = asyncHandler(async (req, res) => {
     Object.assign(order, delivery.fields);
     order.subtotal = subtotal;
     order.deliveryFee = delivery.fee;
-    order.total = roundMoney(subtotal + delivery.fee);
+    order.total = roundMoney(subtotal + delivery.fee - (order.discount || 0));
   }
 
   if (order.googleCalendarEventId || order.calendarSyncStatus === "synced" || order.status === "Confirmed") {
@@ -1006,7 +1061,8 @@ exports.updateOrder = asyncHandler(async (req, res) => {
   order.items = nextItems;
   order.subtotal = nextSubtotal;
   order.deliveryFee = nextDelivery.fee;
-  order.total = roundMoney(nextSubtotal + nextDelivery.fee);
+  order.discount = Math.min(order.discount || 0, nextSubtotal); // the discount given at checkout stays, but never exceeds the dishes
+  order.total = roundMoney(nextSubtotal + nextDelivery.fee - order.discount);
   Object.assign(order, nextDelivery.fields);
 
   if (req.body.notes !== undefined) {

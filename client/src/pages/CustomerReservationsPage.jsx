@@ -11,6 +11,7 @@ import {
 } from '../api/reservationApi';
 import TableReservationModal from '../components/TableReservationModal.jsx';
 import QrCard from '../components/QrCard.jsx';
+import ReviewButton from '../reviews/ReviewButton.jsx';
 import { loadAuthSession } from '../utils/authStorage';
 
 function formatCountdown(ms) {
@@ -207,6 +208,12 @@ export default function CustomerReservationsPage({ onOpenReserveModal, weatherRe
             >
               Cancel
             </button>
+          </div>
+        )}
+
+        {r.status === 'Completed' && weatherRestaurantId && (
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <ReviewButton restaurantId={weatherRestaurantId} label="Rate & Review" />
           </div>
         )}
       </article>

@@ -77,7 +77,7 @@ export default function DishDetailsModal({
                   {dish.totalOrders || 0} ordered
                 </span>
                 <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">
-                  ★ {dish.avgRating ? dish.avgRating.toFixed(1) : 'New'} ({dish.reviewCount || 0})
+                  ★ {(dish.averageRating ?? dish.avgRating) ? (dish.averageRating ?? dish.avgRating).toFixed(1) : 'New'} ({dish.reviewCount || 0})
                 </span>
               </div>
             </div>
@@ -138,17 +138,22 @@ export default function DishDetailsModal({
         <div className="space-y-3 border-t border-stone-200 pt-4">
           <h3 className="font-display text-lg">Customer Reviews ({dish.reviewCount || 0})</h3>
 
-          {!dish.recentReviews?.length ? (
+          {!(dish.reviews || dish.recentReviews)?.length ? (
             <p className="text-xs text-stone-500">No reviews yet. Be the first to rate this dish!</p>
           ) : (
             <ul className="space-y-2">
-              {dish.recentReviews.map((r) => (
-                <li key={r._id} className="rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs">
+              {(dish.reviews || dish.recentReviews).map((r) => (
+                <li key={r._id} className="space-y-1 rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-stone-800">{r.customerName}</span>
+                    <span className="font-semibold text-stone-800">{r.customerName || 'Guest'}</span>
                     <span className="font-semibold text-amber-700">{'★'.repeat(r.rating)}</span>
                   </div>
-                  {r.comment && <p className="mt-1 text-stone-600">{r.comment}</p>}
+                  {r.comment && <p className="text-stone-700">{r.comment}</p>}
+                  {r.reply && (
+                    <p className="rounded border-l-2 border-pine bg-white px-2 py-1 text-[11px] text-stone-600">
+                      <strong>Owner reply:</strong> {r.reply}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>

@@ -116,6 +116,8 @@ export default function HypeBoardPage({ onOpenRestaurantMenu }) {
 
   const renderDishCard = (dish, { rankBadge = null, subtitleBadge = null, highlightSpecial = false } = {}) => {
     const isFav = favDishSet.has(String(dish._id));
+    const dishReviews = dish.reviews || dish.recentReviews || [];
+    const ratingValue = dish.averageRating ?? dish.avgRating ?? 0;
     const showReviews = Boolean(expandedReviews[dish._id]);
 
     return (
@@ -172,7 +174,7 @@ export default function HypeBoardPage({ onOpenRestaurantMenu }) {
                   {dish.totalOrders || 0} ordered
                 </span>
                 <span className="rounded bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">
-                  ★ {dish.avgRating ? dish.avgRating.toFixed(1) : 'New'} ({dish.reviewCount || 0})
+                  ★ {ratingValue ? ratingValue.toFixed(1) : 'New'} ({dish.reviewCount || 0})
                 </span>
                 {dish.isSpecial && (
                   <span className="rounded bg-saffron-soft px-2 py-0.5 font-semibold text-saffron">
@@ -188,13 +190,13 @@ export default function HypeBoardPage({ onOpenRestaurantMenu }) {
             </div>
           </div>
 
-          {dish.recentReviews?.length > 0 && (
+          {dishReviews.length > 0 && (
             <div className="rounded-lg bg-stone-50 p-2.5 text-xs text-stone-600">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-stone-700">
-                  Latest review ({'★'.repeat(dish.recentReviews[0].rating)})
+                  Latest review ({'★'.repeat(dishReviews[0].rating)})
                 </span>
-                {dish.recentReviews.length > 1 && (
+                {dishReviews.length > 1 && (
                   <button
                     type="button"
                     onClick={() =>
@@ -202,20 +204,32 @@ export default function HypeBoardPage({ onOpenRestaurantMenu }) {
                     }
                     className="font-semibold text-pine hover:underline"
                   >
-                    {showReviews ? 'Hide' : `See all (${dish.recentReviews.length})`}
+                    {showReviews ? 'Hide' : `See all (${dishReviews.length})`}
                   </button>
                 )}
               </div>
               <p className="mt-1 italic">
-                &ldquo;{dish.recentReviews[0].comment || 'Rated highly!'}&rdquo; —{' '}
-                {dish.recentReviews[0].customerName}
+                &ldquo;{dishReviews[0].comment || 'Rated highly!'}&rdquo; —{' '}
+                {dishReviews[0].customerName}
               </p>
+              {dishReviews[0].reply && (
+                <p className="mt-1 rounded border-l-2 border-pine bg-white px-2 py-1 text-[11px] text-stone-700">
+                  <strong>Owner reply:</strong> {dishReviews[0].reply}
+                </p>
+              )}
               {showReviews &&
-                dish.recentReviews.slice(1).map((rev) => (
-                  <p key={rev._id} className="mt-1.5 border-t border-stone-200 pt-1 italic">
-                    {'★'.repeat(rev.rating)} &ldquo;{rev.comment || 'Great dish!'}&rdquo; —{' '}
-                    {rev.customerName}
-                  </p>
+                dishReviews.slice(1).map((rev) => (
+                  <div key={rev._id} className="mt-1.5 border-t border-stone-200 pt-1">
+                    <p className="italic">
+                      {'★'.repeat(rev.rating)} &ldquo;{rev.comment || 'Great dish!'}&rdquo; —{' '}
+                      {rev.customerName}
+                    </p>
+                    {rev.reply && (
+                      <p className="mt-0.5 rounded border-l-2 border-pine bg-white px-2 py-1 text-[11px] text-stone-700">
+                        <strong>Owner reply:</strong> {rev.reply}
+                      </p>
+                    )}
+                  </div>
                 ))}
             </div>
           )}
@@ -329,6 +343,28 @@ export default function HypeBoardPage({ onOpenRestaurantMenu }) {
                         {r.location}
                         {r.cuisineType ? ` · ${r.cuisineType}` : ''}
                       </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="rounded bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">
+                          ★ {(r.averageRating ?? r.avgRating) ? (r.averageRating ?? r.avgRating).toFixed(1) : 'New'} ({r.reviewCount || 0})
+                        </span>
+                        <span className="rounded bg-stone-100 px-2 py-0.5 text-stone-700">
+                          {r.totalOrders || 0} orders
+                        </span>
+                      </div>
+                      {(r.reviews || [])[0] && (
+                        <div className="mt-2 rounded bg-stone-50 p-2 text-[11px] text-stone-600">
+                          <p className="italic">
+                            {'★'.repeat((r.reviews || [])[0].rating)} &ldquo;
+                            {(r.reviews || [])[0].comment || 'Great food!'}&rdquo; —{' '}
+                            {(r.reviews || [])[0].customerName}
+                          </p>
+                          {(r.reviews || [])[0].reply && (
+                            <p className="mt-1 border-l-2 border-pine pl-1.5 text-stone-700">
+                              <strong>Owner:</strong> {(r.reviews || [])[0].reply}
+                            </p>
+                          )}
+                        </div>
+                      )}
                       <p className="mt-1.5 text-xs font-medium text-indigo-800">{r.reason}</p>
                     </div>
                     <button

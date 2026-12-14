@@ -87,7 +87,7 @@ const protect = (req, res, next) => {
 
   const id = req.headers["x-user-id"] || "dev-owner";
   const role = req.headers["x-user-role"] || "owner";
-  req.user = { id, role };
+  req.user = { id, role }; // role: 'customer' | 'owner' | 'admin'
   next();
 };
 

@@ -4,6 +4,7 @@ const Restaurant = require("../models/Restaurant");
 const Order = require("../models/Order");
 const Review = require("../models/Review");
 const Favorite = require("../models/Favorite");
+const User = require("../models/User");
 const { verifyAuthToken } = require("../middleware/auth");
 const { asyncHandler, httpError } = require("../utils/helpers");
 
@@ -20,6 +21,31 @@ function readOptionalUserId(req) {
   return req.headers["x-user-id"] ? String(req.headers["x-user-id"]) : null;
 }
 
+function summarizeReviews(list, userNameMap) {
+  const reviewCount = list.length;
+  if (!reviewCount) {
+    return { averageRating: 0, avgRating: 0, reviewCount: 0, reviews: [], recentReviews: [] };
+  }
+  const totalStars = list.reduce((sum, r) => sum + Number(r.rating || 0), 0);
+  const averageRating = Math.round((totalStars / reviewCount) * 10) / 10;
+  const reviews = list.slice(0, 6).map((r) => ({
+    _id: r._id,
+    customerId: r.customerId,
+    customerName: r.customerName || userNameMap.get(String(r.customerId)) || "Verified Guest",
+    rating: r.rating,
+    comment: r.comment || "",
+    reply: r.reply || "",
+    createdAt: r.createdAt,
+  }));
+  return {
+    averageRating,
+    avgRating: averageRating,
+    reviewCount,
+    reviews,
+    recentReviews: reviews,
+  };
+}
+
 // GET /api/hype   (trending dishes, specials, and personalized dish & restaurant suggestions)
 exports.getHypeBoard = asyncHandler(async (req, res) => {
   const userId = readOptionalUserId(req);
@@ -29,8 +55,7 @@ exports.getHypeBoard = asyncHandler(async (req, res) => {
     dishes,
     categories,
     orderTotals,
-    reviewStats,
-    recentReviews,
+    allReviews,
     customerOrders,
     customerFavorites,
   ] = await Promise.all([
@@ -50,16 +75,7 @@ exports.getHypeBoard = asyncHandler(async (req, res) => {
         },
       },
     ]),
-    Review.aggregate([
-      {
-        $group: {
-          _id: "$dish",
-          avgRating: { $avg: "$rating" },
-          reviewCount: { $sum: 1 },
-        },
-      },
-    ]),
-    Review.find().sort({ createdAt: -1 }).limit(150).lean(),
+    Review.find().sort({ createdAt: -1 }).lean(),
     userId
       ? Order.find({ customerId: userId, status: { $nin: ["Cancelled", "Declined"] } })
           .select("restaurant items")
@@ -68,28 +84,46 @@ exports.getHypeBoard = asyncHandler(async (req, res) => {
     userId ? Favorite.find({ customerId: userId }).lean() : Promise.resolve([]),
   ]);
 
+  // Resolve reviewer display names for reviews saved with customerId only
+  const objectIdReviewers = [
+    ...new Set(
+      allReviews
+        .filter((r) => !r.customerName && /^[0-9a-fA-F]{24}$/.test(String(r.customerId)))
+        .map((r) => String(r.customerId))
+    ),
+  ];
+  const userDocs = objectIdReviewers.length
+    ? await User.find({ _id: { $in: objectIdReviewers } }).select("name").lean()
+    : [];
+  const userNameMap = new Map(userDocs.map((u) => [String(u._id), u.name]));
+
   const restaurantMap = new Map(restaurants.map((r) => [String(r._id), r]));
   const categoryMap = new Map(categories.map((c) => [String(c._id), c.name]));
   const orderMap = new Map(orderTotals.map((o) => [String(o._id), o.totalOrders || 0]));
-  const ratingMap = new Map(
-    reviewStats.map((r) => [
-      String(r._id),
-      { avgRating: Math.round((r.avgRating || 0) * 10) / 10, reviewCount: r.reviewCount || 0 },
-    ])
-  );
+
   const reviewsByDish = new Map();
-  for (const rev of recentReviews) {
-    const key = String(rev.dish);
-    if (!reviewsByDish.has(key)) reviewsByDish.set(key, []);
-    const arr = reviewsByDish.get(key);
-    if (arr.length < 4) arr.push(rev);
+  const restDirectReviews = new Map(); // dish === null
+  const restAllReviews = new Map();
+  for (const rev of allReviews) {
+    const rId = String(rev.restaurant);
+    if (!restAllReviews.has(rId)) restAllReviews.set(rId, []);
+    restAllReviews.get(rId).push(rev);
+
+    if (rev.dish) {
+      const dId = String(rev.dish);
+      if (!reviewsByDish.has(dId)) reviewsByDish.set(dId, []);
+      reviewsByDish.get(dId).push(rev);
+    } else {
+      if (!restDirectReviews.has(rId)) restDirectReviews.set(rId, []);
+      restDirectReviews.get(rId).push(rev);
+    }
   }
 
   const enrichedDishes = dishes
     .filter((d) => restaurantMap.has(String(d.restaurant)))
     .map((d) => {
       const rest = restaurantMap.get(String(d.restaurant));
-      const ratings = ratingMap.get(String(d._id)) || { avgRating: 0, reviewCount: 0 };
+      const ratingSummary = summarizeReviews(reviewsByDish.get(String(d._id)) || [], userNameMap);
       const totalOrders = orderMap.get(String(d._id)) || 0;
       return {
         _id: d._id,
@@ -109,31 +143,29 @@ exports.getHypeBoard = asyncHandler(async (req, res) => {
           cuisineType: rest.cuisineType || "",
         },
         totalOrders,
-        avgRating: ratings.avgRating,
-        reviewCount: ratings.reviewCount,
-        recentReviews: reviewsByDish.get(String(d._id)) || [],
+        ...ratingSummary,
         createdAt: d.createdAt,
       };
     });
 
-  // 1. Trending Dishes: sorted strictly by totalOrders descending, then avgRating / reviewCount
+  // 1. Trending Dishes: sorted descending by totalOrders, then averageRating / reviewCount
   const trendingDishes = [...enrichedDishes]
     .sort(
       (a, b) =>
         b.totalOrders - a.totalOrders ||
-        b.avgRating - a.avgRating ||
+        b.averageRating - a.averageRating ||
         b.reviewCount - a.reviewCount ||
         new Date(b.createdAt) - new Date(a.createdAt)
     )
     .slice(0, 12)
     .map((dish, idx) => ({ ...dish, rank: idx + 1 }));
 
-  // 2. Specials: dishes flagged as daily or seasonal special
+  // 2. Specials: dishes marked daily or seasonal special
   const specials = enrichedDishes
     .filter((d) => d.isSpecial)
-    .sort((a, b) => b.totalOrders - a.totalOrders || b.avgRating - a.avgRating);
+    .sort((a, b) => b.totalOrders - a.totalOrders || b.averageRating - a.averageRating);
 
-  // 3. Personalized Suggestions (based on order history + favorites, with popular fallback)
+  // 3. Personalized Suggestions (order history + favorites + real Review summaries)
   const orderedDishIds = new Set();
   const preferredRestaurantIds = new Set();
   const preferredCuisines = new Set();
@@ -187,7 +219,7 @@ exports.getHypeBoard = asyncHandler(async (req, res) => {
 
   const recommendedDishes = [...dishCandidates]
     .map((d) => {
-      let score = d.totalOrders * 2 + d.avgRating * 5 + (d.isSpecial ? 4 : 0);
+      let score = d.totalOrders * 2 + d.averageRating * 5 + (d.isSpecial ? 4 : 0);
       const reasons = [];
       if (favoriteDishIds.has(String(d._id))) {
         score += 30;
@@ -219,25 +251,20 @@ exports.getHypeBoard = asyncHandler(async (req, res) => {
     .slice(0, 8);
 
   const restOrderTotals = new Map();
-  const restAvgRatings = new Map();
   for (const d of enrichedDishes) {
     const rId = String(d.restaurant._id);
     restOrderTotals.set(rId, (restOrderTotals.get(rId) || 0) + d.totalOrders);
-    if (d.reviewCount > 0) {
-      const prev = restAvgRatings.get(rId) || { sum: 0, count: 0 };
-      prev.sum += d.avgRating * d.reviewCount;
-      prev.count += d.reviewCount;
-      restAvgRatings.set(rId, prev);
-    }
   }
 
   const recommendedRestaurants = restaurants
     .map((r) => {
       const rId = String(r._id);
       const totalOrders = restOrderTotals.get(rId) || 0;
-      const ratingAgg = restAvgRatings.get(rId);
-      const avgRating = ratingAgg ? Math.round((ratingAgg.sum / ratingAgg.count) * 10) / 10 : 0;
-      let score = totalOrders + avgRating * 4;
+      const direct = restDirectReviews.get(rId) || [];
+      const reviewSource = direct.length > 0 ? direct : restAllReviews.get(rId) || [];
+      const ratingSummary = summarizeReviews(reviewSource, userNameMap);
+
+      let score = totalOrders + ratingSummary.averageRating * 4;
       let reason = "Popular partner kitchen";
 
       if (favoriteRestaurantIds.has(rId)) {
@@ -250,7 +277,13 @@ exports.getHypeBoard = asyncHandler(async (req, res) => {
         score += 10;
         reason = "Ordered previously";
       }
-      return { ...r, totalOrders, avgRating, reason, score };
+      return {
+        ...r,
+        totalOrders,
+        ...ratingSummary,
+        reason,
+        score,
+      };
     })
     .sort((a, b) => b.score - a.score)
     .slice(0, 4);
@@ -272,7 +305,7 @@ exports.getHypeBoard = asyncHandler(async (req, res) => {
   });
 });
 
-// POST /api/hype/reviews   (customer leaves a 1-5 star review for a dish)
+// POST /api/hype/reviews   (upserts a 1-5 star review matching Review unique index)
 exports.addDishReview = asyncHandler(async (req, res) => {
   const { dishId, rating, comment } = req.body;
   if (!dishId) throw httpError(400, "dishId is required");
@@ -284,14 +317,20 @@ exports.addDishReview = asyncHandler(async (req, res) => {
   const dish = await Dish.findById(dishId).select("restaurant name").lean();
   if (!dish) throw httpError(404, "Dish not found");
 
-  const review = await Review.create({
-    dish: dish._id,
-    restaurant: dish.restaurant,
-    customerId: String(req.user.id),
-    customerName: req.user.name || String(req.body.customerName || "Customer").trim(),
-    rating: numRating,
-    comment: comment ? String(comment).trim().slice(0, 400) : "",
-  });
+  const customerName = req.user.name || String(req.body.customerName || "Customer").trim();
+  const review = await Review.findOneAndUpdate(
+    {
+      customerId: String(req.user.id),
+      restaurant: dish.restaurant,
+      dish: dish._id,
+    },
+    {
+      customerName,
+      rating: numRating,
+      comment: comment ? String(comment).trim().slice(0, 400) : "",
+    },
+    { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
+  );
 
   res.status(201).json(review);
 });

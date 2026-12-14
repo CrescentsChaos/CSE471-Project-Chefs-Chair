@@ -153,6 +153,35 @@ export const fetchDeliverySlots = (restaurantId, date) =>
 export const createOrder = (payload) => request('/orders', { method: 'POST', body: payload });
 export const createRecurringOrder = (payload) => request('/orders/recurring', { method: 'POST', body: payload });
 export const fetchMyOrders = () => request('/orders/my');
+
+// Downloads the PDF receipt of a completed/delivered order (can be repeated any time)
+export async function downloadReceipt(orderId) {
+  const session = loadAuthSession();
+  const headers =
+    session.token && session.user
+      ? {
+          Authorization: `Bearer ${session.token}`,
+          'x-user-id': String(session.user.id || session.user._id),
+          'x-user-role': session.user.role,
+        }
+      : { 'x-user-id': devCustomer.id, 'x-user-role': devCustomer.role };
+
+  const res = await fetch(`/api/orders/${orderId}/receipt`, { headers });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message || 'Could not download the receipt');
+  }
+  const blob = await res.blob();
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'receipt.pdf';
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 export const fetchMyRecurringPlans = () => request('/orders/recurring/my');
 export const updateOrder = (id, payload) => request(`/orders/${id}`, { method: 'PATCH', body: payload });
 export const rescheduleOrder = (id, payload) => request(`/orders/${id}/reschedule`, { method: 'PATCH', body: payload });

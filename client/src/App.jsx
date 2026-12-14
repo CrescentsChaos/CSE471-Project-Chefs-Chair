@@ -8,6 +8,7 @@ import OrderModal from "./components/OrderModal.jsx";
 import CustomerMenuPage from "./pages/CustomerMenuPage.jsx";
 import OwnerMenuPage from "./pages/OwnerMenuPage.jsx";
 import CustomerReservationsPage from "./pages/CustomerReservationsPage.jsx";
+import RewardsPage from "./rewards/RewardsPage.jsx";
 import OwnerReservationsPage from "./pages/OwnerReservationsPage.jsx";
 import CustomerOrdersPage from "./pages/CustomerOrdersPage.jsx";
 import CustomerAddressesPage from "./pages/CustomerAddressesPage.jsx"; // Delivery Address & Coordinates feature
@@ -52,6 +53,7 @@ export default function App() {
   const [cart, setCart] = useState(() => loadCart());
   const [cartOpen, setCartOpen] = useState(false);
   const [globalCheckoutOpen, setGlobalCheckoutOpen] = useState(false);
+  const [checkoutRewards, setCheckoutRewards] = useState(null);
   const [calendarBanner, setCalendarBanner] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const cal = params.get("calendar");
@@ -158,6 +160,7 @@ export default function App() {
     if (v.type === "my-orders") return "My Orders";
     if (v.type === "my-addresses") return "My Delivery Addresses";
     if (v.type === "hype") return "Hype Board";
+    if (v.type === "rewards") return "Rewards & Discounts";
     if (v.type === "scan") return "Scan QR";
     if (v.type === "weather") return "Rooftop Weather";
     return v.restaurant.name;
@@ -295,7 +298,7 @@ export default function App() {
               </button>
             )}
 
-            {["my-reservations", "my-orders", "my-addresses", "weather", "hype"].includes(activeView.type) && isCustomer && (
+            {["my-reservations", "my-orders", "my-addresses", "weather", "hype", "rewards"].includes(activeView.type) && isCustomer && (
               <>
                 <button
                   onClick={openHype}
@@ -349,6 +352,9 @@ export default function App() {
           )}
           {activeView.type === "my-orders" && <CustomerOrdersPage />}
           {activeView.type === "my-addresses" && <CustomerAddressesPage />}
+          {activeView.type === "rewards" && (
+            <RewardsPage restaurants={restaurants} userRole={userRole} />
+          )}
           {activeView.type === "owner-orders" && <OwnerOrdersPage restaurant={activeView.restaurant} />}
           {activeView.type === "scan" && <ScanPage />}
           {activeView.type === "weather" && (
@@ -384,8 +390,9 @@ export default function App() {
               setCartOpen(false);
               if (target) setActiveView({ type: "menu", restaurant: target, mode: "customer" });
             }}
-            onCheckout={() => {
+            onCheckout={(appliedRewards) => {
               setCartOpen(false);
+              setCheckoutRewards(appliedRewards || null);
               setGlobalCheckoutOpen(true);
             }}
           />
@@ -396,6 +403,7 @@ export default function App() {
             restaurantId={cart.restaurantId}
             restaurantName={cart.restaurantName}
             cart={cart.items}
+            initialRewards={checkoutRewards}
             onChangeQty={(dishId, delta) => {
               const dish = cart.items.find((i) => String(i.dish._id) === String(dishId))?.dish;
               if (dish) setCart(upsertCartItem(cart, { restaurantId: cart.restaurantId, restaurantName: cart.restaurantName, dish, delta }));
@@ -446,6 +454,9 @@ export default function App() {
               <button className="btn" onClick={openMyReservations}>
                 My Reservations
               </button>
+              <button className="btn" onClick={() => setActiveView({ type: "rewards" })}>
+                Rewards
+              </button>
               <button className="btn" onClick={openMyOrders}>
                 My Orders
               </button>
@@ -468,6 +479,9 @@ export default function App() {
             <>
               <button className="btn" onClick={openOwnerReservations}>
                 Manage Tables & Reservations
+              </button>
+              <button className="btn" onClick={() => setActiveView({ type: "rewards" })}>
+                Rewards &amp; Discounts
               </button>
               <button className="btn" onClick={openScan}>
                 Scan QR
@@ -567,8 +581,9 @@ export default function App() {
             setCartOpen(false);
             if (target) setActiveView({ type: "menu", restaurant: target, mode: "customer" });
           }}
-          onCheckout={() => {
+          onCheckout={(appliedRewards) => {
             setCartOpen(false);
+            setCheckoutRewards(appliedRewards || null);
             setGlobalCheckoutOpen(true);
           }}
         />
@@ -579,6 +594,7 @@ export default function App() {
           restaurantId={cart.restaurantId}
           restaurantName={cart.restaurantName}
           cart={cart.items}
+          initialRewards={checkoutRewards}
           onChangeQty={(dishId, delta) => {
             const dish = cart.items.find((i) => String(i.dish._id) === String(dishId))?.dish;
             if (dish) setCart(upsertCartItem(cart, { restaurantId: cart.restaurantId, restaurantName: cart.restaurantName, dish, delta }));

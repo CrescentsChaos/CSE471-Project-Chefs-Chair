@@ -27,6 +27,8 @@ app.use("/api/calendar", require("./routes/calendarRoutes"));
 app.use("/api/qr", require("./routes/qrRoutes"));
 app.use("/api/weather", require("./routes/weatherRoutes")); // Weather Forecast feature
 app.use("/api/hype", require("./routes/hype"));
+app.use("/api/rewards", require("./routes/rewardRoutes"));
+app.use("/api/reviews", require("./routes/reviewRoutes"));
 app.use("/api", require("./routes/menuRoutes"));
 
 // Error handler: turns validation, cast, and HTTP errors into readable messages

@@ -1,4 +1,5 @@
 import { CURRENCY, SPECIAL_OPTIONS } from '../constants';
+import ReviewButton from '../reviews/ReviewButton';
 
 const SPECIAL_LABEL = { daily: "Today's special", seasonal: 'Seasonal special' };
 
@@ -37,6 +38,8 @@ export default function DishCard({ dish, mode = 'customer', onEdit, onDelete, on
         </div>
 
         {dish.description && <p className="mt-2 text-sm text-stone-600">{dish.description}</p>}
+
+        <ReviewButton restaurantId={dish.restaurant} dishId={dish._id} owner={isOwner} />
 
         {isOwner && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
