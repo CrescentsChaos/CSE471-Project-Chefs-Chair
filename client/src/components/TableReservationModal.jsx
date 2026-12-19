@@ -42,7 +42,7 @@ export default function TableReservationModal({
 
   const [date, setDate] = useState(reservation?.date || today);
   const [partySize, setPartySize] = useState(reservation?.partySize || 2);
-  const [seatingArea, setSeatingArea] = useState(reservation?.seatingArea || 'indoor');
+  const [seatingArea, setSeatingArea] = useState(reservation?.seatingArea || 'any');
 
   const [availability, setAvailability] = useState(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
