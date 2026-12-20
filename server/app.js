@@ -3,7 +3,7 @@ const express = require("express");
 const cors = require("cors");
 const path = require("path");
 const mongoose = require("mongoose");
-const { ensureCentralRestaurant } = require("./utils/bootstrap");
+const { ensureCentralRestaurant, ensureAdmin } = require("./utils/bootstrap");
 const { expireStaleOffers } = require("./services/waitlist");
 const reservationController = require("./controllers/reservationController");
 
@@ -23,6 +23,7 @@ async function connectDb() {
       .then(async () => {
         console.log("MongoDB connected");
         await ensureCentralRestaurant();
+        await ensureAdmin().catch((err) => console.error("Admin setup failed:", err.message));
       })
       .catch((err) => {
         dbPromise = null; // allow a retry on the next request

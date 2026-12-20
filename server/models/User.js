@@ -1,7 +1,9 @@
 const crypto = require("crypto");
 const mongoose = require("mongoose");
 
-const USER_ROLES = ["customer", "owner"];
+// "admin" accounts are never created through sign-up (see ensureAdmin in utils/bootstrap.js)
+const USER_ROLES = ["customer", "owner", "admin"];
+const REGISTER_ROLES = ["customer", "owner"];
 
 const userSchema = new mongoose.Schema(
   {
@@ -48,3 +50,4 @@ userSchema.methods.toPublicUser = function toPublicUser() {
 
 module.exports = mongoose.model("User", userSchema);
 module.exports.USER_ROLES = USER_ROLES;
+module.exports.REGISTER_ROLES = REGISTER_ROLES;

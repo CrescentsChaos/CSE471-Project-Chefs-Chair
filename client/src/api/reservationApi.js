@@ -54,6 +54,7 @@ async function request(path, { method = 'GET', body, form, as = 'customer' } = {
 export const authRegister = (payload) => request('/auth/register', { method: 'POST', body: payload });
 export const authLogin = (payload) => request('/auth/login', { method: 'POST', body: payload });
 export const authMe = () => request('/auth/me');
+export const authSetupRestaurant = (payload) => request('/auth/setup-restaurant', { method: 'POST', body: payload });
 
 // Global Chef's Chair Venue Config
 export const fetchVenueConfig = () =>

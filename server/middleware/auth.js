@@ -85,6 +85,11 @@ const protect = (req, res, next) => {
     }
   }
 
+  // The x-user-id / x-user-role headers are only a local-development shortcut. They must never
+  // be trusted on a deployed server, otherwise anyone could send "x-user-role: admin".
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL) {
+    return res.status(401).json({ message: "Please log in to continue" });
+  }
   const id = req.headers["x-user-id"] || "dev-owner";
   const role = req.headers["x-user-role"] || "owner";
   req.user = { id, role }; // role: 'customer' | 'owner' | 'admin'

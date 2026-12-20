@@ -1,7 +1,7 @@
 const QrCode = require("../models/QrCode");
 const Reservation = require("../models/Reservation");
 const Order = require("../models/Order");
-const { asyncHandler, httpError } = require("../utils/helpers");
+const { asyncHandler, httpError, assertRestaurantOwner, assertAdmin } = require("../utils/helpers");
 const { parsePayload, tokenMatches } = require("../utils/qr");
 const { todayLocal } = require("../utils/slots");
 const { createNotification } = require("../services/notifications");
@@ -20,6 +20,10 @@ exports.verify = asyncHandler(async (req, res) => {
   const Model = qr.kind === "reservation" ? Reservation : Order;
   const booking = await Model.findById(qr.refId);
   if (!booking) throw httpError(404, "The booking for this code no longer exists");
+
+  // Reservation codes belong to Chef's Table (admin); order codes to the restaurant that took the order
+  if (qr.kind === "reservation") assertAdmin(req.user);
+  else await assertRestaurantOwner(booking.restaurant, req.user);
 
   // Check everything BEFORE consuming the code, so a rejected scan can be retried later
   if (booking.status !== "Confirmed") {

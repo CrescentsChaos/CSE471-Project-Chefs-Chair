@@ -9,14 +9,29 @@ const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, ne
 // Create an error with an HTTP status
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-// Make sure the logged-in user owns this restaurant (or is admin)
+// Does this user own the restaurant? (owner id; old records without an owner id fall back to the owner email)
+function ownsRestaurant(restaurant, user) {
+  if (!restaurant || !user) return false;
+  if (restaurant.owner) return String(restaurant.owner) === String(user.id);
+  const email = String(user.email || '').trim().toLowerCase();
+  return Boolean(email && restaurant.ownerEmail && String(restaurant.ownerEmail).trim().toLowerCase() === email);
+}
+
+// Who may manage a restaurant:
+//  - admin: every restaurant, including Chef's Table
+//  - owner: only the restaurant(s) that belong to them, never Chef's Table
 async function assertRestaurantOwner(restaurantId, user) {
   const restaurant = await Restaurant.findById(restaurantId);
   if (!restaurant) throw httpError(404, 'Restaurant not found');
-  if (restaurant.owner && user.role !== 'admin' && String(restaurant.owner) !== String(user.id)) {
-    throw httpError(403, 'This is not your restaurant');
-  }
-  return restaurant;
+  if (user && user.role === 'admin') return restaurant;
+  if (restaurant.isCentral) throw httpError(403, "Only the admin can manage Chef's Table");
+  if (user && user.role === 'owner' && ownsRestaurant(restaurant, user)) return restaurant;
+  throw httpError(403, 'This is not your restaurant');
+}
+
+// Chef's Table level actions (venue, tables, reservations, global rewards): admin only
+function assertAdmin(user) {
+  if (!user || user.role !== 'admin') throw httpError(403, "Only the admin can manage Chef's Table");
 }
 
 // Delete an uploaded image: a DB-stored one ("/api/images/<id>") or an old file on disk (ignores errors)
@@ -55,4 +70,4 @@ function assertCentral(restaurant) {
   if (!restaurant.isCentral) throw httpError(400, "Seats can only be booked at Chef's Table");
 }
 
-module.exports = { asyncHandler, httpError, assertRestaurantOwner, deleteImageFile, parseTags, assertEmail, assertCentral };
+module.exports = { asyncHandler, httpError, assertRestaurantOwner, assertAdmin, ownsRestaurant, deleteImageFile, parseTags, assertEmail, assertCentral };

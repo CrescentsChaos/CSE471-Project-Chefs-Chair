@@ -566,7 +566,7 @@ exports.createReservation = asyncHandler(async (req, res) => {
 exports.listReservations = asyncHandler(async (req, res) => {
   const filter = {};
 
-  if (!["owner", "admin"].includes(req.user.role)) {
+  if (req.user.role !== "admin") {
     filter.customerId = String(req.user.id);
   }
 

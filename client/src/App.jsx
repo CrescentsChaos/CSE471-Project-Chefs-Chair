@@ -17,6 +17,7 @@ import ScanPage from "./pages/ScanPage.jsx";
 import WeatherPage from "./weather/WeatherPage.jsx"; // Weather feature
 import NotificationBell from "./components/NotificationBell.jsx";
 import AuthPage from "./pages/AuthPage.jsx";
+import OwnerSetupPage from "./pages/OwnerSetupPage.jsx";
 import HypeBoardPage from "./pages/HypeBoardPage.jsx";
 import { BRAND } from "./constants";
 import { authMe } from "./api/reservationApi";
@@ -109,6 +110,17 @@ export default function App() {
   const userRole = currentUser?.role || null;
   const isCustomer = userRole === "customer";
   const isOwner = userRole === "owner";
+  const isAdmin = userRole === "admin";
+  const isStaff = isOwner || isAdmin; // admin has every owner power, plus Chef's Table
+  const roleLabel = isAdmin ? "Admin" : isOwner ? "Owner" : "Customer";
+
+  // Admin manages everything; an owner manages only their own restaurant (never Chef's Table)
+  const canManage = (r) => {
+    if (isAdmin) return true;
+    if (!isOwner || r.isCentral) return false;
+    if (r.owner) return String(r.owner) === String(currentUser?.id);
+    return Boolean(r.ownerEmail && currentUser?.email && r.ownerEmail.toLowerCase() === currentUser.email.toLowerCase());
+  };
 
   const handleLogout = () => {
     clearAuthSession();
@@ -172,7 +184,22 @@ export default function App() {
         restaurants={restaurants}
         onAuthenticated={(session) => {
           setAuthSession(session);
-          setActiveView(window.location.hash === "#scan" && session.user?.role === "owner" ? { type: "scan" } : null);
+          setActiveView(window.location.hash === "#scan" && ["owner", "admin"].includes(session.user?.role) ? { type: "scan" } : null);
+          api.getRestaurants().then(setRestaurants).catch(() => {});
+        }}
+      />
+    );
+  }
+
+  // A restaurant owner must choose (or create) their restaurant before using the app
+  if (isOwner && !currentUser.restaurantId) {
+    return (
+      <OwnerSetupPage
+        restaurants={restaurants}
+        user={currentUser}
+        onLogout={handleLogout}
+        onDone={(session) => {
+          setAuthSession(session);
           api.getRestaurants().then(setRestaurants).catch(() => {});
         }}
       />
@@ -250,14 +277,16 @@ export default function App() {
                     </button>
                   </>
                 )}
-                {isOwner && (
+                {isStaff && (
                   <>
-                    <button
-                      onClick={openOwnerReservations}
-                      className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-stone-700 transition hover:bg-stone-100"
-                    >
-                      Manage Tables & Reservations
-                    </button>
+                    {isAdmin && (
+                      <button
+                        onClick={openOwnerReservations}
+                        className="rounded-md border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-stone-700 transition hover:bg-stone-100"
+                      >
+                        Manage Tables & Reservations
+                      </button>
+                    )}
                     <button
                       onClick={() =>
                         setActiveView({
@@ -322,7 +351,7 @@ export default function App() {
             <NotificationBell onOpenItem={openNotification} />
 
             <span className="rounded-full border border-stone-200 bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700">
-              {currentUser.name} · {isOwner ? "Owner" : "Customer"}
+              {currentUser.name} · {roleLabel}
             </span>
             <button
               type="button"
@@ -347,7 +376,7 @@ export default function App() {
               weatherRestaurantId={central?._id || null}
             />
           )}
-          {activeView.type === "owner-reservations" && (
+          {activeView.type === "owner-reservations" && isAdmin && (
             <OwnerReservationsPage weatherRestaurantId={central?._id || null} />
           )}
           {activeView.type === "my-orders" && <CustomerOrdersPage />}
@@ -421,7 +450,7 @@ export default function App() {
   }
 
   const showCustomerNav = isCustomer;
-  const showOwnerNav = isOwner;
+  const showOwnerNav = isStaff;
 
   // Default restaurant dashboard
   return (
@@ -477,9 +506,11 @@ export default function App() {
 
           {showOwnerNav && (
             <>
-              <button className="btn" onClick={openOwnerReservations}>
-                Manage Tables & Reservations
-              </button>
+              {isAdmin && (
+                <button className="btn" onClick={openOwnerReservations}>
+                  Manage Tables & Reservations
+                </button>
+              )}
               <button className="btn" onClick={() => setActiveView({ type: "rewards" })}>
                 Rewards &amp; Discounts
               </button>
@@ -493,7 +524,7 @@ export default function App() {
           )}
 
           <span className="rounded-full border border-stone-300 bg-white/95 px-3 py-1.5 text-xs font-semibold text-stone-800">
-            {currentUser.name} · {isOwner ? "Owner" : "Customer"}
+            {currentUser.name} · {roleLabel}
           </span>
           <button
             type="button"
@@ -546,7 +577,7 @@ export default function App() {
             <RestaurantCard
               key={r._id}
               restaurant={r}
-              mode={userRole}
+              mode={isCustomer ? "customer" : canManage(r) ? "owner" : "readonly"}
               onEdit={() => setEditing(r)}
               onDelete={() => handleDelete(r._id)}
               onViewMenu={(res) => setActiveView({ type: "menu", restaurant: res, mode: "customer" })}

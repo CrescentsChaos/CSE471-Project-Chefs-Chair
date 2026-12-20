@@ -1,7 +1,8 @@
 const router = require("express").Router();
 const { Setting, Promo, Redemption } = require("../models/Rewards");
 const { protect, requireRole } = require("../middleware/auth");
-const { asyncHandler: wrap, httpError, assertRestaurantOwner } = require("../utils/helpers");
+const Restaurant = require("../models/Restaurant");
+const { asyncHandler: wrap, httpError, assertRestaurantOwner, assertAdmin } = require("../utils/helpers");
 const { getBalance, getSettings, price } = require("../services/rewards");
 
 router.use(protect);
@@ -83,7 +84,7 @@ router.get(
 // Owner only: configure reward earn & redeem rates
 router.put(
   "/settings",
-  requireRole("owner"),
+  requireRole("admin"), // platform-wide earn/redeem rates belong to Chef's Table
   wrap(async (req, res) => {
     const payload = {};
     for (const key of ["pointsPer100Taka", "pointsPerVisit", "takaPer100Points"]) {
@@ -115,10 +116,13 @@ router.post(
 router.get(
   "/promos",
   wrap(async (req, res) => {
-    const filter =
-      req.user.role === "owner"
-        ? {}
-        : { isActive: { $ne: false }, endDate: { $gte: new Date() } };
+    let filter;
+    if (req.user.role === "admin") filter = {};
+    else if (req.user.role === "owner") {
+      // owners manage only the discounts of their own restaurants
+      const mine = await Restaurant.find({ owner: req.user.id }).select("_id").lean();
+      filter = { restaurant: { $in: mine.map((r) => r._id) } };
+    } else filter = { isActive: { $ne: false }, endDate: { $gte: new Date() } };
     const promos = await Promo.find(filter)
       .populate("applicableDishes", "name price")
       .sort({ createdAt: -1 })
@@ -130,12 +134,11 @@ router.get(
 // Owner only: create a discount
 router.post(
   "/promos",
-  requireRole("owner"),
+  requireRole("owner", "admin"),
   wrap(async (req, res) => {
     const data = parsePromoPayload(req.body);
-    if (data.restaurant) {
-      await assertRestaurantOwner(data.restaurant, req.user);
-    }
+    if (data.restaurant) await assertRestaurantOwner(data.restaurant, req.user);
+    else assertAdmin(req.user); // a discount for every restaurant is a Chef's Table-level discount
     const created = await Promo.create({
       ...data,
       ownerId: String(req.user?._id || req.user?.id || ""),
@@ -150,9 +153,11 @@ async function updatePromoHandler(req, res) {
   const promo = await Promo.findById(req.params.id);
   if (!promo) throw httpError(404, "Promo not found");
   if (promo.restaurant) await assertRestaurantOwner(promo.restaurant, req.user);
+  else assertAdmin(req.user);
 
   const data = parsePromoPayload(req.body, promo);
   if (data.restaurant) await assertRestaurantOwner(data.restaurant, req.user);
+  else assertAdmin(req.user);
 
   Object.assign(promo, data);
   await promo.save();
@@ -160,17 +165,18 @@ async function updatePromoHandler(req, res) {
   res.json(populated);
 }
 
-router.put("/promos/:id", requireRole("owner"), wrap(updatePromoHandler));
-router.patch("/promos/:id", requireRole("owner"), wrap(updatePromoHandler));
+router.put("/promos/:id", requireRole("owner", "admin"), wrap(updatePromoHandler));
+router.patch("/promos/:id", requireRole("owner", "admin"), wrap(updatePromoHandler));
 
 // Owner only: delete a discount
 router.delete(
   "/promos/:id",
-  requireRole("owner"),
+  requireRole("owner", "admin"),
   wrap(async (req, res) => {
     const promo = await Promo.findById(req.params.id);
     if (!promo) throw httpError(404, "Promo not found");
     if (promo.restaurant) await assertRestaurantOwner(promo.restaurant, req.user);
+    else assertAdmin(req.user);
     await promo.deleteOne();
     res.json({ ok: true });
   })

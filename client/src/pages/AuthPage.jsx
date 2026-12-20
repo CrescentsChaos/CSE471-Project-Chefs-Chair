@@ -1,26 +1,23 @@
 import { useState } from 'react';
 import { BRAND } from '../constants';
 import { authLogin, authRegister } from '../api/reservationApi';
+import OwnerRestaurantSetup from '../components/OwnerRestaurantSetup';
 import { saveAuthSession } from '../utils/authStorage';
+
+const ROLE_LABELS = { customer: 'Customer', owner: 'Restaurant Owner', admin: 'Admin' };
 
 export default function AuthPage({ restaurants = [], onAuthenticated }) {
   const [tab, setTab] = useState('login'); // 'login' | 'signup'
-  const [role, setRole] = useState('customer'); // 'customer' | 'owner'
+  const [role, setRole] = useState('customer'); // 'customer' | 'owner' | 'admin' (admin: log in only)
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  // Owner restaurant assignment on signup
-  const [ownerRestMode, setOwnerRestMode] = useState('none'); // 'none' | 'existing' | 'new'
-  const [restaurantId, setRestaurantId] = useState('');
-  const [newRestName, setNewRestName] = useState('');
-  const [newRestLocation, setNewRestLocation] = useState('');
-  const [newRestCuisine, setNewRestCuisine] = useState('');
+  // Owner restaurant choice on signup (required): { restaurantId } | { newRestaurant } | null
+  const [ownerRestaurant, setOwnerRestaurant] = useState(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-
-  const partnerRestaurants = restaurants.filter((r) => !r.isCentral);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -35,13 +32,8 @@ export default function AuthPage({ restaurants = [], onAuthenticated }) {
     if (password.length < 6) {
       return setError('Password must be at least 6 characters.');
     }
-    if (tab === 'signup' && role === 'owner') {
-      if (ownerRestMode === 'existing' && !restaurantId) {
-        return setError('Please select a restaurant or choose another option.');
-      }
-      if (ownerRestMode === 'new' && (!newRestName.trim() || !newRestLocation.trim())) {
-        return setError('Enter both Restaurant Name and Location to create a new restaurant.');
-      }
+    if (tab === 'signup' && role === 'owner' && !ownerRestaurant) {
+      return setError('Select your restaurant or create a new one to continue.');
     }
 
     setSubmitting(true);
@@ -60,15 +52,7 @@ export default function AuthPage({ restaurants = [], onAuthenticated }) {
           password,
           role,
         };
-        if (role === 'owner' && ownerRestMode === 'existing' && restaurantId) {
-          payload.restaurantId = restaurantId;
-        } else if (role === 'owner' && ownerRestMode === 'new') {
-          payload.newRestaurant = {
-            name: newRestName.trim(),
-            location: newRestLocation.trim(),
-            cuisineType: newRestCuisine.trim(),
-          };
-        }
+        if (role === 'owner') Object.assign(payload, ownerRestaurant);
         data = await authRegister(payload);
       }
 
@@ -108,6 +92,7 @@ export default function AuthPage({ restaurants = [], onAuthenticated }) {
             type="button"
             onClick={() => {
               setTab('signup');
+              if (role === 'admin') setRole('customer');
               setError('');
             }}
             className={`rounded-lg py-2 transition ${
@@ -123,10 +108,11 @@ export default function AuthPage({ restaurants = [], onAuthenticated }) {
             <legend className="text-xs font-semibold uppercase tracking-wider text-stone-500">
               Account Role
             </legend>
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid gap-2 ${tab === 'login' ? 'grid-cols-3' : 'grid-cols-2'}`}>
               {[
                 { id: 'customer', label: 'Customer' },
                 { id: 'owner', label: 'Restaurant Owner' },
+                ...(tab === 'login' ? [{ id: 'admin', label: 'Admin' }] : []),
               ].map((opt) => (
                 <button
                   key={opt.id}
@@ -196,66 +182,7 @@ export default function AuthPage({ restaurants = [], onAuthenticated }) {
           </div>
 
           {tab === 'signup' && role === 'owner' && (
-            <div className="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-3.5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-stone-600">
-                Restaurant Setup (Optional)
-              </p>
-              <select
-                value={ownerRestMode}
-                onChange={(e) => setOwnerRestMode(e.target.value)}
-                className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm"
-              >
-                <option value="none">Choose / add restaurant later in dashboard</option>
-                {partnerRestaurants.length > 0 && (
-                  <option value="existing">Link to an existing partner restaurant</option>
-                )}
-                <option value="new">Create a new partner restaurant</option>
-              </select>
-
-              {ownerRestMode === 'existing' && (
-                <select
-                  value={restaurantId}
-                  onChange={(e) => setRestaurantId(e.target.value)}
-                  className="w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm"
-                  required
-                >
-                  <option value="">Select restaurant…</option>
-                  {partnerRestaurants.map((r) => (
-                    <option key={r._id} value={r._id}>
-                      {r.name} ({r.location})
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {ownerRestMode === 'new' && (
-                <div className="space-y-2">
-                  <input
-                    type="text"
-                    value={newRestName}
-                    onChange={(e) => setNewRestName(e.target.value)}
-                    placeholder="Restaurant Name"
-                    className="input"
-                    required
-                  />
-                  <input
-                    type="text"
-                    value={newRestLocation}
-                    onChange={(e) => setNewRestLocation(e.target.value)}
-                    placeholder="Location / Area"
-                    className="input"
-                    required
-                  />
-                  <input
-                    type="text"
-                    value={newRestCuisine}
-                    onChange={(e) => setNewRestCuisine(e.target.value)}
-                    placeholder="Cuisine type (optional)"
-                    className="input"
-                  />
-                </div>
-              )}
-            </div>
+            <OwnerRestaurantSetup restaurants={restaurants} onChange={setOwnerRestaurant} />
           )}
 
           {error && (
@@ -274,8 +201,8 @@ export default function AuthPage({ restaurants = [], onAuthenticated }) {
                 ? 'Signing in…'
                 : 'Creating account…'
               : tab === 'login'
-              ? `Log In as ${role === 'owner' ? 'Restaurant Owner' : 'Customer'}`
-              : `Sign Up as ${role === 'owner' ? 'Restaurant Owner' : 'Customer'}`}
+              ? `Log In as ${ROLE_LABELS[role]}`
+              : `Sign Up as ${ROLE_LABELS[role]}`}
           </button>
         </form>
       </div>

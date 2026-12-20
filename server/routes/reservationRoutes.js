@@ -3,11 +3,12 @@ const { protect, requireRole } = require("../middleware/auth");
 const reservation = require("../controllers/reservationController");
 
 const router = express.Router();
-const ownerOnly = [protect, requireRole("owner", "admin")];
+// Reservations belong to Chef's Table, which only the admin manages
+const adminOnly = [protect, requireRole("admin")];
 
 // ---- Global Chef's Chair Venue Config ----
 router.get("/venue", reservation.getVenueConfig);
-router.put("/venue", ...ownerOnly, reservation.updateVenueConfig);
+router.put("/venue", ...adminOnly, reservation.updateVenueConfig);
 
 // ---- Public Availability ----
 router.get("/availability", reservation.getAvailability);
@@ -20,6 +21,6 @@ router.patch("/:id", protect, reservation.updateReservation);
 router.patch("/:id/cancel", protect, reservation.cancelReservation);
 
 // ---- Owner / Admin Status Transitions ----
-router.patch("/:id/status", ...ownerOnly, reservation.updateReservationStatus);
+router.patch("/:id/status", ...adminOnly, reservation.updateReservationStatus);
 
 module.exports = router;

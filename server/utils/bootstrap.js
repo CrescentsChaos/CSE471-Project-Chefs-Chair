@@ -1,4 +1,5 @@
 const Restaurant = require("../models/Restaurant");
+const User = require("../models/User");
 
 // Chef's Table (the central restaurant with all the seats) must always exist.
 // Created once with a starter floor plan; the owner can edit the tables in "Reservations & Tables".
@@ -38,4 +39,31 @@ async function ensureCentralRestaurant() {
   console.log("Created the central restaurant: Chef's Table");
 }
 
-module.exports = { ensureCentralRestaurant };
+// The admin account (can manage Chef's Table and every restaurant) is created from environment
+// variables, never through the sign-up form:  ADMIN_EMAIL, ADMIN_PASSWORD, optional ADMIN_NAME.
+// An existing account with that email is promoted to admin. The password is only set when the
+// account is first created, so changing it later is done by deleting the user or editing the DB.
+async function ensureAdmin() {
+  const email = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email || !password) return;
+  const existing = await User.findOne({ email });
+  if (existing) {
+    if (existing.role !== "admin") {
+      existing.role = "admin";
+      existing.restaurantId = null;
+      await existing.save();
+      console.log(`Promoted ${email} to admin`);
+    }
+    return;
+  }
+  await User.create({
+    name: process.env.ADMIN_NAME || "Admin",
+    email,
+    passwordHash: User.hashPassword(password),
+    role: "admin",
+  });
+  console.log(`Created admin account ${email}`);
+}
+
+module.exports = { ensureCentralRestaurant, ensureAdmin };

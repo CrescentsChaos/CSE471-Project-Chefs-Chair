@@ -30,7 +30,9 @@ const EMPTY_FORM = {
 
 export default function RewardsPage({ restaurants = [], userRole }) {
   const effectiveRole = userRole || loadAuthSession().user?.role || "customer";
-  const isOwner = effectiveRole === "owner";
+  const isAdmin = effectiveRole === "admin";
+  const isOwner = effectiveRole === "owner" || isAdmin; // staff view (admin has every owner power)
+  const myId = String(loadAuthSession().user?.id || "");
 
   const [me, setMe] = useState(null);
   const [promos, setPromos] = useState([]);
@@ -42,7 +44,8 @@ export default function RewardsPage({ restaurants = [], userRole }) {
   const [restaurantDishes, setRestaurantDishes] = useState([]);
   const [saving, setSaving] = useState(false);
 
-  const partnerRestaurants = restaurants.filter((r) => !r.isCentral);
+  // admin: every partner restaurant; owner: only their own
+  const partnerRestaurants = restaurants.filter((r) => !r.isCentral && (isAdmin || String(r.owner || "") === myId));
 
   const load = useCallback(() => {
     Promise.all([call("/rewards/me"), call("/rewards/promos", "GET", undefined, effectiveRole)])
@@ -88,6 +91,10 @@ export default function RewardsPage({ restaurants = [], userRole }) {
 
   const handleSavePromo = async (e) => {
     e.preventDefault();
+    if (!isAdmin && !form.restaurant) {
+      setMessage({ type: "error", text: "Choose which of your restaurants this discount is for." });
+      return;
+    }
     setSaving(true);
     setMessage(null);
     try {
@@ -189,7 +196,9 @@ export default function RewardsPage({ restaurants = [], userRole }) {
           </h1>
           <p className="text-sm text-stone-600">
             {isOwner
-              ? "Configure loyalty point rates and manage promotional discounts for your kitchens."
+              ? isAdmin
+                ? "Configure loyalty point rates and manage promotional discounts for every restaurant."
+                : "Manage promotional discounts for your own restaurant."
               : "Track your earned points, available promo codes, and redemption history."}
           </p>
         </div>
@@ -336,6 +345,7 @@ export default function RewardsPage({ restaurants = [], userRole }) {
       {/* OWNER VIEW ONLY */}
       {isOwner && (
         <>
+          {isAdmin && (
           <form onSubmit={handleSaveRates} className={box}>
             <h2 className="font-display text-xl">Reward Rates</h2>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -358,6 +368,7 @@ export default function RewardsPage({ restaurants = [], userRole }) {
               Save Reward Rates
             </button>
           </form>
+          )}
 
           <form onSubmit={handleSavePromo} className={box}>
             <div className="flex items-center justify-between">
@@ -385,7 +396,7 @@ export default function RewardsPage({ restaurants = [], userRole }) {
                 onChange={(e) => setForm({ ...form, restaurant: e.target.value, applicableDishes: [] })}
                 className={input}
               >
-                <option value="">All Partner Restaurants</option>
+                <option value="">{isAdmin ? "All Partner Restaurants" : "Select your restaurant…"}</option>
                 {partnerRestaurants.map((r) => (
                   <option key={r._id} value={r._id}>
                     {r.name}

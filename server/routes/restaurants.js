@@ -1,7 +1,7 @@
 const express = require("express");
 const Restaurant = require("../models/Restaurant");
-const { asyncHandler, httpError } = require("../utils/helpers");
-const { verifyAuthToken } = require("../middleware/auth");
+const { asyncHandler, httpError, assertRestaurantOwner } = require("../utils/helpers");
+const { protect, requireRole } = require("../middleware/auth");
 const geocoding = require("../services/geocoding");
 const { validCoords } = require("../utils/geo");
 
@@ -42,24 +42,22 @@ router.get(
   })
 );
 
-// Create
+// Create (owner or admin). An owner automatically becomes the owner of what they create.
 router.post(
   "/",
+  protect,
+  requireRole("owner", "admin"),
   asyncHandler(async (req, res) => {
     const payload = { ...req.body };
     delete payload.isCentral; // Central venue record is managed by the server
+    delete payload.owner;
+    delete payload.ownerEmail;
     cleanDeliveryFields(payload);
-    const authHeader = req.headers.authorization || "";
-    if (authHeader.startsWith("Bearer ")) {
-      try {
-        const caller = verifyAuthToken(authHeader.slice(7).trim());
-        if (caller.role === "owner") {
-          if (/^[0-9a-fA-F]{24}$/.test(String(caller.id))) payload.owner = caller.id;
-          if (caller.email && !payload.ownerEmail) payload.ownerEmail = caller.email.toLowerCase();
-          if (caller.email && !payload.email) payload.email = caller.email.toLowerCase();
-        }
-      } catch {
-        /* ignore invalid optional header on create */
+    if (req.user.role === "owner") {
+      if (/^[0-9a-fA-F]{24}$/.test(String(req.user.id))) payload.owner = req.user.id;
+      if (req.user.email) {
+        payload.ownerEmail = req.user.email.toLowerCase();
+        if (!payload.email) payload.email = req.user.email.toLowerCase();
       }
     }
     if ((payload.latitude === undefined || payload.latitude === null) && payload.location) {
@@ -73,11 +71,15 @@ router.post(
 // Update
 router.put(
   "/:id",
+  protect,
+  requireRole("owner", "admin"),
   asyncHandler(async (req, res) => {
     const payload = { ...req.body };
     delete payload.isCentral;
-    const existing = await Restaurant.findById(req.params.id);
-    if (!existing) throw httpError(404, "Restaurant not found");
+    delete payload.owner; // ownership can't be changed from the edit form
+    delete payload.ownerEmail;
+    // admin: any restaurant incl. Chef's Table; owner: only their own restaurant
+    const existing = await assertRestaurantOwner(req.params.id, req.user);
     cleanDeliveryFields(payload);
     if (!existing.isCentral) {
       const newLat = payload.latitude !== undefined ? payload.latitude : existing.latitude;
@@ -103,9 +105,10 @@ router.put(
 // Delete
 router.delete(
   "/:id",
+  protect,
+  requireRole("owner", "admin"),
   asyncHandler(async (req, res) => {
-    const existing = await Restaurant.findById(req.params.id);
-    if (!existing) throw httpError(404, "Restaurant not found");
+    const existing = await assertRestaurantOwner(req.params.id, req.user);
     if (existing.isCentral) {
       throw httpError(400, "Chef's Table is the central restaurant and cannot be deleted");
     }

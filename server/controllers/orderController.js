@@ -8,7 +8,7 @@ const Address = require("../models/Address");
 const { ORDER_STATUSES, FULFILLMENTS, DELIVERY_TYPES } = require("../models/Order");
 const RecurringOrderPlan = require("../models/RecurringOrderPlan");
 const { PLAN_FREQUENCIES } = require("../models/RecurringOrderPlan");
-const { asyncHandler, httpError, assertRestaurantOwner, assertEmail } = require("../utils/helpers");
+const { asyncHandler, httpError, assertRestaurantOwner, assertEmail, ownsRestaurant } = require("../utils/helpers");
 const {
   onOrderConfirmed,
   onOrderStatusUpdated,
@@ -732,7 +732,7 @@ exports.downloadReceipt = asyncHandler(async (req, res) => {
 
   const requesterId = String(req.user?._id || req.user?.id || req.headers["x-user-id"] || "");
   const requesterEmail = req.user?.email ? String(req.user.email).trim().toLowerCase() : "";
-  const restaurant = await Restaurant.findById(order.restaurant).select("name owner ownerEmail email");
+  const restaurant = await Restaurant.findById(order.restaurant).select("name owner ownerEmail email isCentral");
 
   const isCustomerMatch =
     (requesterId && String(order.customerId) === requesterId) ||
@@ -742,10 +742,7 @@ exports.downloadReceipt = asyncHandler(async (req, res) => {
 
   const isRestaurantOwner =
     req.user?.role === "admin" ||
-    (req.user?.role === "owner" &&
-      (!restaurant?.owner ||
-        String(restaurant.owner) === requesterId ||
-        (requesterEmail && restaurant?.ownerEmail && restaurant.ownerEmail.toLowerCase() === requesterEmail)));
+    (req.user?.role === "owner" && !restaurant?.isCentral && ownsRestaurant(restaurant, req.user));
 
   if (!isCustomerMatch && !isRestaurantOwner) {
     throw httpError(403, "You can only download receipts for your own orders");
