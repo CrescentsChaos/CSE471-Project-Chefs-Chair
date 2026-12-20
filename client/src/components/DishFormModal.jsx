@@ -101,7 +101,7 @@ export default function DishFormModal({ dish, categories, defaultCategoryId, onS
               {SPECIAL_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </div>
-          <label className="flex items-end gap-2 pb-2 text-sm">
+          <label className="flex cursor-pointer items-center gap-2 self-end pb-2 text-sm">
             <input type="checkbox" checked={form.isAvailable} onChange={(e) => set('isAvailable', e.target.checked)} />
             Available to order
           </label>
