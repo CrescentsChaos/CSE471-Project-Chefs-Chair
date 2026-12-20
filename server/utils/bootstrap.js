@@ -39,31 +39,41 @@ async function ensureCentralRestaurant() {
   console.log("Created the central restaurant: Chef's Table");
 }
 
-// The admin account (can manage Chef's Table and every restaurant) is created from environment
-// variables, never through the sign-up form:  ADMIN_EMAIL, ADMIN_PASSWORD, optional ADMIN_NAME.
-// An existing account with that email is promoted to admin. The password is only set when the
-// account is first created, so changing it later is done by deleting the user or editing the DB.
+// The admin account (can manage Chef's Table and every restaurant) comes from environment
+// variables, never from the sign-up form:  ADMIN_EMAIL, ADMIN_PASSWORD, optional ADMIN_NAME.
+// It is created if missing; an existing account with that email is promoted to admin, and its
+// password is kept in sync with ADMIN_PASSWORD (change the variable + redeploy to change it).
 async function ensureAdmin() {
   const email = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-  const password = process.env.ADMIN_PASSWORD;
+  const password = String(process.env.ADMIN_PASSWORD || "").trim();
   if (!email || !password) return;
-  const existing = await User.findOne({ email });
-  if (existing) {
-    if (existing.role !== "admin") {
-      existing.role = "admin";
-      existing.restaurantId = null;
-      await existing.save();
-      console.log(`Promoted ${email} to admin`);
-    }
+
+  const existing = await User.findOne({ email }).select("+passwordHash");
+  if (!existing) {
+    await User.create({
+      name: process.env.ADMIN_NAME || "Admin",
+      email,
+      passwordHash: User.hashPassword(password),
+      role: "admin",
+    });
+    console.log(`Created admin account ${email}`);
     return;
   }
-  await User.create({
-    name: process.env.ADMIN_NAME || "Admin",
-    email,
-    passwordHash: User.hashPassword(password),
-    role: "admin",
-  });
-  console.log(`Created admin account ${email}`);
+
+  let changed = false;
+  if (existing.role !== "admin") {
+    existing.role = "admin";
+    existing.restaurantId = null;
+    changed = true;
+  }
+  if (!existing.verifyPassword(password)) {
+    existing.passwordHash = User.hashPassword(password);
+    changed = true;
+  }
+  if (changed) {
+    await existing.save();
+    console.log(`Updated admin account ${email}`);
+  }
 }
 
 module.exports = { ensureCentralRestaurant, ensureAdmin };

@@ -4,6 +4,7 @@ const Restaurant = require("../models/Restaurant");
 const { asyncHandler, httpError, assertEmail } = require("../utils/helpers");
 const { signAuthToken } = require("../middleware/auth");
 const { sendWelcomeEmail } = require("../services/emailService");
+const { ensureAdmin } = require("../utils/bootstrap");
 
 // Finds the restaurant an owner wants (existing and not yet taken) or creates a new one
 async function resolveOwnerRestaurant({ restaurantId, newRestaurant }, ownerEmail) {
@@ -88,6 +89,11 @@ exports.login = asyncHandler(async (req, res) => {
   const { email, password, role } = req.body;
   const normalizedEmail = assertEmail(email);
   if (!password) throw httpError(400, "Password is required");
+
+  // Logging in as the configured admin: make sure that account exists and matches the env settings
+  if (normalizedEmail === String(process.env.ADMIN_EMAIL || "").trim().toLowerCase()) {
+    await ensureAdmin().catch((err) => console.error("Admin setup failed:", err.message));
+  }
 
   const user = await User.findOne({ email: normalizedEmail }).select("+passwordHash");
   if (!user || !user.verifyPassword(password)) {
