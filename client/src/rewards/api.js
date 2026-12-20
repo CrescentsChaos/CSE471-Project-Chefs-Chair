@@ -20,6 +20,6 @@ export async function call(path, method = "GET", body, as = "customer") {
     body: body && JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || "Request failed");
+  if (!res.ok) throw new Error(data.message || `Request failed (HTTP ${res.status})`);
   return data;
 }

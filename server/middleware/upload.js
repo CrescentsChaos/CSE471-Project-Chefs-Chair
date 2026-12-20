@@ -1,8 +1,17 @@
 const multer = require('multer');
 const path = require('path');
+const os = require('os');
+const fs = require('fs');
 
+// Vercel's filesystem is read-only except /tmp (and /tmp is not persistent).
+const UPLOAD_DIR = process.env.VERCEL ? os.tmpdir() : path.join(__dirname, '..', 'uploads');
+if (!process.env.VERCEL) {
+  try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); } catch (_) {}
+}
+
+// A destination *function* (not a string) so multer doesn't mkdir at require-time
 const storage = multer.diskStorage({
-  destination: path.join(__dirname, '..', 'uploads'),
+  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     cb(null, `dish-${Date.now()}-${Math.round(Math.random() * 1e6)}${ext}`);

@@ -46,7 +46,7 @@ async function request(path, { method = 'GET', body, form, as = 'customer' } = {
     body: form || (body !== undefined ? JSON.stringify(body) : undefined), // FormData sets its own content type
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || 'Request failed');
+  if (!res.ok) throw new Error(data.message || `Request failed (HTTP ${res.status})`);
   return data;
 }
 

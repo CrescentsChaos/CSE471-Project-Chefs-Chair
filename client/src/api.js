@@ -8,7 +8,7 @@ async function request(url, options) {
     headers: { "Content-Type": "application/json", ...getAuthHeaders(), ...(options?.headers || {}) },
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || "Request failed");
+  if (!res.ok) throw new Error(data.message || `Request failed (HTTP ${res.status})`);
   return data;
 }
 

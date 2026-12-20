@@ -1,4 +1,6 @@
-const PDFDocument = require("pdfkit");
+// Loaded lazily so a PDF-library problem can never stop the whole API from starting
+let PDFDocument;
+const getPDFDocument = () => (PDFDocument ||= require("pdfkit"));
 
 // Standard PDF fonts cannot draw the taka sign, so the receipt uses "BDT"
 const money = (n) => `BDT ${Number(n || 0).toFixed(2)}`;
@@ -18,7 +20,7 @@ const formatDateTime = (value) => {
 
 // Writes the receipt PDF into `stream` (an HTTP response)
 function writeReceipt(stream, { order, restaurantName, redemption }) {
-  const doc = new PDFDocument({ size: "A4", margin: 50 });
+  const doc = new (getPDFDocument())({ size: "A4", margin: 50 });
   doc.pipe(stream);
 
   const left = 50;
