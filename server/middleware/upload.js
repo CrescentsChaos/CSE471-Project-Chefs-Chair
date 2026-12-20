@@ -1,27 +1,29 @@
 const multer = require('multer');
-const path = require('path');
-const os = require('os');
-const fs = require('fs');
-
-// Vercel's filesystem is read-only except /tmp (and /tmp is not persistent).
-const UPLOAD_DIR = process.env.VERCEL ? os.tmpdir() : path.join(__dirname, '..', 'uploads');
-if (!process.env.VERCEL) {
-  try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); } catch (_) {}
-}
-
-// A destination *function* (not a string) so multer doesn't mkdir at require-time
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `dish-${Date.now()}-${Math.round(Math.random() * 1e6)}${ext}`);
-  },
-});
+const StoredImage = require('../models/StoredImage');
 
 const fileFilter = (req, file, cb) => {
   if (/^image\/(jpeg|png|webp)$/.test(file.mimetype)) return cb(null, true);
   cb(new Error('Only JPG, PNG or WEBP images are allowed'));
 };
 
+// Keep the file in memory, then save it to MongoDB (no disk needed, works on Vercel)
 // The form field name for the image must be "image"
-module.exports = multer({ storage, fileFilter, limits: { fileSize: 2 * 1024 * 1024 } }).single('image');
+const parse = multer({
+  storage: multer.memoryStorage(),
+  fileFilter,
+  limits: { fileSize: 2 * 1024 * 1024 },
+}).single('image');
+
+// After this runs, req.file.publicPath is the URL to store on the dish, e.g. "/api/images/<id>"
+function saveToDb(req, res, next) {
+  if (!req.file) return next();
+  StoredImage.create({ data: req.file.buffer, contentType: req.file.mimetype })
+    .then((img) => {
+      req.file.publicPath = `/api/images/${img._id}`;
+      req.file.buffer = undefined; // free the memory
+      next();
+    })
+    .catch(next);
+}
+
+module.exports = [parse, saveToDb];

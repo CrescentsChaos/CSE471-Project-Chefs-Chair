@@ -22,8 +22,8 @@ router.put('/categories/:id', ...ownerOnly, category.updateCategory);
 router.delete('/categories/:id', ...ownerOnly, category.deleteCategory);
 
 // ---- Owner: dishes ----
-router.post('/restaurants/:restaurantId/dishes', ...ownerOnly, upload, dish.createDish);
-router.put('/dishes/:id', ...ownerOnly, upload, dish.updateDish);
+router.post('/restaurants/:restaurantId/dishes', ...ownerOnly, ...upload, dish.createDish);
+router.put('/dishes/:id', ...ownerOnly, ...upload, dish.updateDish);
 router.delete('/dishes/:id', ...ownerOnly, dish.deleteDish);
 router.patch('/dishes/:id/availability', ...ownerOnly, dish.setAvailability);
 router.patch('/dishes/:id/special', ...ownerOnly, dish.setSpecial);

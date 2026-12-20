@@ -55,6 +55,20 @@ function sweepWaitlistThrottled() {
 // Serve uploaded dish images
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
+// Dish pictures stored in MongoDB
+app.get("/api/images/:id", async (req, res, next) => {
+  try {
+    if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.status(404).end();
+    const img = await require("./models/StoredImage").findById(req.params.id);
+    if (!img) return res.status(404).end();
+    res.set("Content-Type", img.contentType);
+    res.set("Cache-Control", "public, max-age=31536000, immutable");
+    res.send(img.data);
+  } catch (err) {
+    next(err);
+  }
+});
+
 app.use("/api/auth", require("./routes/auth"));
 app.use("/api/restaurants", require("./routes/restaurants"));
 app.get("/api/venue", reservationController.getVenueConfig);

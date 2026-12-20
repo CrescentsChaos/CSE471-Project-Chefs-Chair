@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const Restaurant = require('../models/Restaurant');
+const StoredImage = require('../models/StoredImage');
 
 // Wrap async controllers so errors go to the error handler
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -18,9 +19,14 @@ async function assertRestaurantOwner(restaurantId, user) {
   return restaurant;
 }
 
-// Delete an uploaded image file (ignores errors)
+// Delete an uploaded image: a DB-stored one ("/api/images/<id>") or an old file on disk (ignores errors)
 function deleteImageFile(imagePath) {
   if (!imagePath) return;
+  const m = /^\/api\/images\/([a-f0-9]{24})$/i.exec(imagePath);
+  if (m) {
+    StoredImage.findByIdAndDelete(m[1]).catch(() => {});
+    return;
+  }
   const full = path.join(__dirname, '..', imagePath.replace(/^\//, ''));
   fs.unlink(full, () => {});
 }

@@ -28,11 +28,11 @@ exports.createDish = asyncHandler(async (req, res) => {
       dietaryTags: parseTags(req.body.dietaryTags),
       isAvailable: isAvailable === undefined ? true : isAvailable === 'true' || isAvailable === true,
       specialType: specialType || 'none',
-      image: req.file ? `/uploads/${req.file.filename}` : '',
+      image: req.file ? req.file.publicPath : '',
     });
     res.status(201).json(dish);
   } catch (err) {
-    if (req.file) deleteImageFile(`/uploads/${req.file.filename}`); // don't keep orphan upload
+    if (req.file) deleteImageFile(req.file.publicPath); // don't keep orphan upload
     throw err;
   }
 });
@@ -61,13 +61,13 @@ exports.updateDish = asyncHandler(async (req, res) => {
     }
     if (req.file) {
       deleteImageFile(dish.image); // remove the old picture
-      dish.image = `/uploads/${req.file.filename}`;
+      dish.image = req.file.publicPath;
     }
 
     await dish.save();
     res.json(dish);
   } catch (err) {
-    if (req.file) deleteImageFile(`/uploads/${req.file.filename}`);
+    if (req.file) deleteImageFile(req.file.publicPath);
     throw err;
   }
 });
