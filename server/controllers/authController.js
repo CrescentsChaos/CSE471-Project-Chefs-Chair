@@ -57,7 +57,7 @@ exports.register = asyncHandler(async (req, res) => {
   }
 
   const token = signAuthToken(user);
-  sendWelcomeEmail(user).catch((err) => console.error("Welcome email failed:", err.message));
+  await sendWelcomeEmail(user).catch((err) => console.error("Welcome email failed:", err.message));
 
   res.status(201).json({ token, user: user.toPublicUser() });
 });
